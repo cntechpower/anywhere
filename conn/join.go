@@ -31,6 +31,9 @@ func (a *activityConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// relayCopyBufferSize is the per-direction copy buffer used by JoinConn*.
+const relayCopyBufferSize = 128 << 10
+
 // JoinConn bridges two connections and returns the number of bytes copied
 // local->remote and remote->local. Both connections are closed when either
 // direction finishes or fails.
@@ -83,7 +86,12 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 
 	copyDir := func(dst, src net.Conn, counter *int64) {
 		defer wg.Done()
-		n, _ := io.Copy(dst, src)
+		// 128KiB per direction: the default io.Copy 32KiB buffer forces many
+		// more read/write syscalls (and TLS records) than needed for bulk
+		// relayed traffic, while 128KiB is still small enough not to add
+		// noticeable latency for interactive streams.
+		buf := make([]byte, relayCopyBufferSize)
+		n, _ := io.CopyBuffer(dst, src, buf)
 		mu.Lock()
 		*counter = n
 		mu.Unlock()

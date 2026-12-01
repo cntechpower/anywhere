@@ -20,6 +20,8 @@ const (
 	heartbeatInterval = time.Second
 	heartbeatTimeout  = 30 * time.Second
 	tunnelDialTimeout = 10 * time.Second
+	// socketBufferSize 是数据连接上显式设置的读写缓冲大小。
+	socketBufferSize = 1 << 20
 )
 
 func (a *Agent) setStatus(status string) {
@@ -101,6 +103,9 @@ func (a *Agent) dialServer() (*tls.Conn, error) {
 	if tc, ok := raw.(*net.TCPConn); ok {
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+		// 大缓冲避免单条隧道连接被内核默认窗口限制吞吐（丢包/高 RTT 路径上尤其明显）。
+		_ = tc.SetReadBuffer(socketBufferSize)
+		_ = tc.SetWriteBuffer(socketBufferSize)
 	}
 	tlsConn := tls.Client(raw, a.credential)
 	ctx, cancel := context.WithTimeout(a.ctx, handshakeTimeout)
