@@ -22,9 +22,6 @@ import (
 	"github.com/cntechpower/anywhere/util"
 )
 
-// socketBufferSize 是数据连接上显式设置的读写缓冲大小。
-const socketBufferSize = 1 << 20
-
 type Server struct {
 	serverId   string
 	serverAddr *net.TCPAddr
@@ -96,11 +93,12 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.checkServerInit(); err != nil {
 		return err
 	}
-	ln, err := tls.Listen("tcp", s.serverAddr.String(), s.credential)
+	lc := net.ListenConfig{Control: util.SocketBufferControl(util.DefaultSocketBufferSize)}
+	rawLn, err := lc.Listen(ctx, "tcp", s.serverAddr.String())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", s.serverAddr, err)
 	}
-	s.listener = ln
+	s.listener = tls.NewListener(rawLn, s.credential)
 
 	s.wg.Add(1)
 	go s.acceptLoop()
@@ -125,14 +123,6 @@ func (s *Server) acceptLoop() {
 			}
 			h.Errorf("accept conn error: %v", err)
 			continue
-		}
-		if tc, ok := c.(*tls.Conn); ok {
-			if raw, ok := tc.NetConn().(*net.TCPConn); ok {
-				// 与 agent 侧一致：显式放大数据连接的 socket 缓冲，
-				// 让单条隧道在丢包/高 RTT 链路上不被默认窗口卡住。
-				_ = raw.SetReadBuffer(socketBufferSize)
-				_ = raw.SetWriteBuffer(socketBufferSize)
-			}
 		}
 		s.wg.Add(1)
 		go func() {

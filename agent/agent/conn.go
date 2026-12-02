@@ -12,6 +12,7 @@ import (
 
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/model"
+	"github.com/cntechpower/anywhere/util"
 )
 
 const (
@@ -20,8 +21,6 @@ const (
 	heartbeatInterval = time.Second
 	heartbeatTimeout  = 30 * time.Second
 	tunnelDialTimeout = 10 * time.Second
-	// socketBufferSize 是数据连接上显式设置的读写缓冲大小。
-	socketBufferSize = 1 << 20
 )
 
 func (a *Agent) setStatus(status string) {
@@ -96,16 +95,14 @@ func (a *Agent) connectOnce() error {
 }
 
 func (a *Agent) dialServer() (*tls.Conn, error) {
-	raw, err := net.DialTimeout("tcp", a.addr.String(), dialTimeout)
+	dialer := net.Dialer{
+		Timeout:   dialTimeout,
+		KeepAlive: 30 * time.Second,
+		Control:   util.SocketBufferControl(util.DefaultSocketBufferSize),
+	}
+	raw, err := dialer.DialContext(a.ctx, "tcp", a.addr.String())
 	if err != nil {
 		return nil, err
-	}
-	if tc, ok := raw.(*net.TCPConn); ok {
-		_ = tc.SetKeepAlive(true)
-		_ = tc.SetKeepAlivePeriod(30 * time.Second)
-		// 大缓冲避免单条隧道连接被内核默认窗口限制吞吐（丢包/高 RTT 路径上尤其明显）。
-		_ = tc.SetReadBuffer(socketBufferSize)
-		_ = tc.SetWriteBuffer(socketBufferSize)
 	}
 	tlsConn := tls.Client(raw, a.credential)
 	ctx, cancel := context.WithTimeout(a.ctx, handshakeTimeout)
@@ -201,21 +198,40 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 }
 
 // newProxyConn opens the local service connection and attaches it to the
-// server side connection pool.
+// server side connection pool. Local and server dials run concurrently to
+// cut tunnel setup latency in half.
 func (a *Agent) newProxyConn(localAddr, token string) {
 	h := log.NewHeader("agentNewProxyConn")
-	dst, err := net.DialTimeout("tcp", localAddr, tunnelDialTimeout)
-	if err != nil {
-		h.Errorf("dial localAddr %s error: %v", localAddr, err)
-		return
-	}
 
-	c, err := a.dialServer()
-	if err != nil {
-		h.Errorf("dial server for tunnel error: %v", err)
-		_ = dst.Close()
+	type localRes struct {
+		c   net.Conn
+		err error
+	}
+	localCh := make(chan localRes, 1)
+	go func() {
+		d := net.Dialer{
+			Timeout: tunnelDialTimeout,
+			Control: util.SocketBufferControl(util.DefaultSocketBufferSize),
+		}
+		c, err := d.DialContext(a.ctx, "tcp", localAddr)
+		localCh <- localRes{c: c, err: err}
+	}()
+
+	c, serverErr := a.dialServer()
+	lr := <-localCh
+	if lr.err != nil {
+		h.Errorf("dial localAddr %s error: %v", localAddr, lr.err)
+		if c != nil {
+			_ = c.Close()
+		}
 		return
 	}
+	if serverErr != nil {
+		h.Errorf("dial server for tunnel error: %v", serverErr)
+		_ = lr.c.Close()
+		return
+	}
+	dst := lr.c
 	wc := conn.NewWrappedConn("server", c)
 	if err := wc.Send(model.NewTunnelBeginMsg(a.user, a.zone, a.id, localAddr, token)); err != nil {
 		h.Errorf("send tunnel begin pkg error: %v", err)

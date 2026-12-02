@@ -1,6 +1,7 @@
 package util
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -56,11 +57,12 @@ func ListenTcp(addr string) (*net.TCPListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.ListenTCP("tcp", rAddr)
+	lc := net.ListenConfig{Control: SocketBufferControl(DefaultSocketBufferSize)}
+	ln, err := lc.Listen(context.Background(), "tcp", rAddr.String())
 	if err != nil {
 		return nil, err
 	}
-	return ln, err
+	return ln.(*net.TCPListener), nil
 }
 
 func ListenUdp(addr string) (*net.UDPConn, error) {
