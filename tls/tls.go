@@ -65,10 +65,11 @@ func ParseClientTlsConfig(certFile, keyFile, caFile, serverName string, insecure
 		return nil, err
 	}
 	cfg := &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		RootCAs:      pool,
-		MinVersion:   tls.VersionTLS12,
-		ServerName:   serverName,
+		Certificates:       []tls.Certificate{cert},
+		RootCAs:            pool,
+		MinVersion:         tls.VersionTLS12,
+		ServerName:         serverName,
+		ClientSessionCache: tls.NewLRUClientSessionCache(64),
 		//nolint:gosec // explicit opt-in escape hatch for legacy certificates
 		InsecureSkipVerify: insecure,
 	}

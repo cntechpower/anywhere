@@ -8,27 +8,37 @@ import (
 	"time"
 )
 
-// activityConn updates a shared last-active timestamp on every successful read
-// or write, so unidirectional traffic keeps the tunnel alive.
+// activityConn sets a shared activity flag on every non-empty read or write
+// without calling time.Now() on the hot path.
 type activityConn struct {
 	net.Conn
-	lastActive *atomic.Int64
+	active *atomic.Bool
 }
 
 func (a *activityConn) Read(p []byte) (int, error) {
 	n, err := a.Conn.Read(p)
-	if n > 0 {
-		a.lastActive.Store(time.Now().UnixNano())
+	if n > 0 && !a.active.Load() {
+		a.active.Store(true)
 	}
 	return n, err
 }
 
 func (a *activityConn) Write(p []byte) (int, error) {
 	n, err := a.Conn.Write(p)
-	if n > 0 {
-		a.lastActive.Store(time.Now().UnixNano())
+	if n > 0 && !a.active.Load() {
+		a.active.Store(true)
 	}
 	return n, err
+}
+
+// relayCopyBufferSize is the per-direction copy buffer used by JoinConn*.
+const relayCopyBufferSize = 128 << 10
+
+var relayBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, relayCopyBufferSize)
+		return &b
+	},
 }
 
 // JoinConn bridges two connections and returns the number of bytes copied
@@ -48,10 +58,10 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 	remoteC, localC := remote, local
 	var done chan struct{}
 	if idle > 0 {
-		var lastActive atomic.Int64
-		lastActive.Store(time.Now().UnixNano())
-		remoteC = &activityConn{Conn: remote, lastActive: &lastActive}
-		localC = &activityConn{Conn: local, lastActive: &lastActive}
+		var active atomic.Bool
+		lastActive := time.Now()
+		remoteC = &activityConn{Conn: remote, active: &active}
+		localC = &activityConn{Conn: local, active: &active}
 		done = make(chan struct{})
 		interval := idle / 4
 		if interval < 5*time.Millisecond {
@@ -67,7 +77,11 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 				case <-done:
 					return
 				case <-ticker.C:
-					if time.Since(time.Unix(0, lastActive.Load())) >= idle {
+					if active.Swap(false) {
+						lastActive = time.Now()
+						continue
+					}
+					if time.Since(lastActive) >= idle {
 						_ = remote.Close()
 						_ = local.Close()
 						return
@@ -83,7 +97,11 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 
 	copyDir := func(dst, src net.Conn, counter *int64) {
 		defer wg.Done()
-		n, _ := io.Copy(dst, src)
+		// 128KiB per direction pooled via sync.Pool: reduces syscalls and TLS
+		// record overhead for bulk traffic without per-connection heap churn.
+		bufPtr := relayBufPool.Get().(*[]byte)
+		n, _ := io.CopyBuffer(dst, src, *bufPtr)
+		relayBufPool.Put(bufPtr)
 		mu.Lock()
 		*counter = n
 		mu.Unlock()

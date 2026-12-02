@@ -93,11 +93,12 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.checkServerInit(); err != nil {
 		return err
 	}
-	ln, err := tls.Listen("tcp", s.serverAddr.String(), s.credential)
+	lc := net.ListenConfig{Control: util.SocketBufferControl(util.DefaultSocketBufferSize)}
+	rawLn, err := lc.Listen(ctx, "tcp", s.serverAddr.String())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", s.serverAddr, err)
 	}
-	s.listener = ln
+	s.listener = tls.NewListener(rawLn, s.credential)
 
 	s.wg.Add(1)
 	go s.acceptLoop()

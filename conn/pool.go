@@ -92,6 +92,16 @@ func (p *connectionPool) Get(ctx context.Context, proxyAddr string) (c *WrappedC
 		return nil, ErrConnectionPoolClosed
 	}
 
+	// Fast path: reuse an idle pooled connection without an extra control-plane
+	// request when one is already waiting.
+	select {
+	case c = <-ch:
+		if c != nil {
+			return c, nil
+		}
+	default:
+	}
+
 	for i := 0; i < constants.ProxyConnGetMaxRetryCount; i++ {
 		// Ask the agent for a fresh tunnel connection, then wait for it to be
 		// delivered by Put. Ask first so a prefetched connection still wins the
