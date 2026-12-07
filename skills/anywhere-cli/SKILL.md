@@ -9,22 +9,42 @@ description: Manage and diagnose Anywhere TCP/UDP tunnels using the `anywherectl
 
 ## Authentication & Configuration
 
-Prefer environment variables (no secrets in command history):
+### Recommended: Ed25519 Signed Requests (Safe over Plain HTTP and HTTPS)
+
+Private keys stay local and never cross the wire; every request is signed with timestamp + nonce + body SHA-256 to prevent sniffing, tampering, and replay:
+
+```bash
+# 1. Generate a keypair locally (saves 0600 private key and prints server config snippet)
+anywherectl auth keygen --id ai-agent --user admin --read-only
+
+# 2. Add the printed entry under user_config.api_keys in anywhered.json and restart anywhered:
+# "api_keys": [
+#   {
+#     "id": "ai-agent",
+#     "public_key": "ed25519:<base64>",
+#     "user_name": "admin",
+#     "read_only": true
+#   }
+# ]
+
+# 3. Verify and save connection settings (or use env vars ANYWHERE_SERVER, ANYWHERE_KEY_ID, ANYWHERE_PRIVATE_KEY_FILE)
+anywherectl auth login --server http://your-server:1114 --key-id ai-agent --private-key ~/.config/anywhere/ai-agent.key
+anywherectl auth whoami
+```
+
+### Alternative: Static Bearer Token (HTTPS Only)
 
 ```bash
 export ANYWHERE_SERVER="https://your-server:1114"
 export ANYWHERE_TOKEN="your-static-api-token"
 # Optional for self-signed server certificates:
 export ANYWHERE_CA_CERT="/path/to/ca.crt"
-# Or, for local dev only:
-# export ANYWHERE_INSECURE=true
 ```
 
-Or persist credentials once into `~/.config/anywhere/config.json` (mode `0600`):
+Or persist once into `~/.config/anywhere/config.json` (mode `0600`):
 
 ```bash
 anywherectl auth login --server https://your-server:1114 --api-token <token>
-# Verify identity and whether the token is read-only:
 anywherectl auth whoami
 ```
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/cntechpower/anywhere/dao"
 	"github.com/cntechpower/anywhere/model"
+	"github.com/cntechpower/anywhere/pkg/authsig"
 	"github.com/cntechpower/anywhere/server/api/auth"
 	"github.com/cntechpower/anywhere/server/server"
 )
@@ -301,4 +302,120 @@ func strconvItoa(n int) string {
 		n /= 10
 	}
 	return string(digits)
+}
+
+func TestEd25519SignedRequestsAndReplayProtection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pubRW, privRW, err := authsig.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubRO, privRO, err := authsig.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	users := &model.UserConfig{
+		Users: []*model.User{
+			{UserName: "admin", UserPass: "admin", IsAdmin: true},
+			{UserName: "alice", UserPass: "alice-pass", IsAdmin: false},
+		},
+		APIKeys: []*model.APIKey{
+			{ID: "k-rw", PublicKey: authsig.FormatPublicKey(pubRW), UserName: "admin", ReadOnly: false},
+			{ID: "k-ro", PublicKey: authsig.FormatPublicKey(pubRO), UserName: "alice", ReadOnly: true},
+		},
+	}
+	s, err := server.New("test-server", 1111, users, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+
+	c1, p1 := net.Pipe()
+	defer p1.Close()
+	s.RegisterAgent("admin", "z1", "agent-1", c1)
+
+	jwt, err := auth.NewJwtValidator([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(s, auth.NewUserValidator(users), jwt)
+	restHandler, err := NewRESTHandler(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := gin.New()
+	r.Use(h.SessionFilter)
+	h.addAPIRouter(r, restHandler)
+
+	// 1. Valid signed GET /api/v1/whoami succeeds and reports auth_type=ed25519.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)
+	if err := authsig.SignRequest(req, nil, "k-ro", privRO); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed whoami status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var who map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &who); err != nil {
+		t.Fatal(err)
+	}
+	if who["user_name"] != "alice" || who["auth_type"] != "ed25519" || who["read_only"] != true {
+		t.Fatalf("unexpected whoami: %+v", who)
+	}
+
+	// 2. Replaying the exact same signed request is rejected (401).
+	replayRec := httptest.NewRecorder()
+	r.ServeHTTP(replayRec, req)
+	if replayRec.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed request status = %d, want 401", replayRec.Code)
+	}
+
+	// 3. Read-only Ed25519 key POST is rejected (403).
+	roBody := "user_name=alice&zone_name=z1&remote_port=9092&local_addr=127.0.0.1:80&white_list_enable=false"
+	roPost := httptest.NewRequest(http.MethodPost, "/api/v1/proxy/add", strings.NewReader(roBody))
+	roPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := authsig.SignRequest(roPost, []byte(roBody), "k-ro", privRO); err != nil {
+		t.Fatal(err)
+	}
+	roPostRec := httptest.NewRecorder()
+	r.ServeHTTP(roPostRec, roPost)
+	if roPostRec.Code != http.StatusForbidden {
+		t.Fatalf("ro signed POST status = %d, want 403", roPostRec.Code)
+	}
+
+	// 4. Tampered body after signing is rejected (401).
+	tampered := httptest.NewRequest(http.MethodPost, "/api/v1/proxy/add", strings.NewReader(roBody+"&tampered=1"))
+	tampered.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := authsig.SignRequest(tampered, []byte(roBody), "k-rw", privRW); err != nil {
+		t.Fatal(err)
+	}
+	tamperedRec := httptest.NewRecorder()
+	r.ServeHTTP(tamperedRec, tampered)
+	if tamperedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("tampered POST status = %d, want 401", tamperedRec.Code)
+	}
+
+	// 5. Valid read-write signed POST /api/v1/proxy/add succeeds (200) and body is readable by handler.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	rwBody := "user_name=admin&zone_name=z1&remote_port=" + strconvItoa(port) + "&local_addr=127.0.0.1:80&white_list_enable=false"
+	rwPost := httptest.NewRequest(http.MethodPost, "/api/v1/proxy/add", strings.NewReader(rwBody))
+	rwPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := authsig.SignRequest(rwPost, []byte(rwBody), "k-rw", privRW); err != nil {
+		t.Fatal(err)
+	}
+	rwPostRec := httptest.NewRecorder()
+	r.ServeHTTP(rwPostRec, rwPost)
+	if rwPostRec.Code != http.StatusOK {
+		t.Fatalf("rw signed POST status = %d, body=%s", rwPostRec.Code, rwPostRec.Body.String())
+	}
 }

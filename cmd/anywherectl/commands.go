@@ -6,12 +6,14 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/cntechpower/anywhere/pkg/authsig"
 	"github.com/cntechpower/anywhere/pkg/client"
 )
 
@@ -22,11 +24,13 @@ type cliApp struct {
 	errOut     io.Writer
 	configPath string
 
-	server   string
-	token    string
-	caCert   string
-	insecure bool
-	output   string
+	server         string
+	keyID          string
+	privateKeyFile string
+	token          string
+	caCert         string
+	insecure       bool
+	output         string
 }
 
 func (a *cliApp) jsonMode() bool {
@@ -39,6 +43,9 @@ func (a *cliApp) newClient() (*client.Client, *SavedConfig, error) {
 		return nil, nil, err
 	}
 	serverURL := firstNonEmpty(a.server, os.Getenv("ANYWHERE_SERVER"), saved.Server)
+	keyID := firstNonEmpty(a.keyID, os.Getenv("ANYWHERE_KEY_ID"), saved.KeyID)
+	privKeyInline := strings.TrimSpace(os.Getenv("ANYWHERE_PRIVATE_KEY"))
+	privKeyFile := firstNonEmpty(a.privateKeyFile, os.Getenv("ANYWHERE_PRIVATE_KEY_FILE"), saved.PrivateKeyFile)
 	token := firstNonEmpty(a.token, os.Getenv("ANYWHERE_TOKEN"), saved.Token)
 	caCert := firstNonEmpty(a.caCert, os.Getenv("ANYWHERE_CA_CERT"), saved.CACert)
 	insecure := a.insecure
@@ -52,17 +59,37 @@ func (a *cliApp) newClient() (*client.Client, *SavedConfig, error) {
 	if serverURL == "" {
 		return nil, saved, errUsage("server URL not configured; pass --server, set ANYWHERE_SERVER, or run `anywherectl auth login`")
 	}
+	if keyID == "" && token != "" && isPlainRemoteHTTP(serverURL) {
+		_, _ = fmt.Fprintln(a.errOut, "WARNING: sending static Bearer token over plain HTTP; consider Ed25519 signing (`anywherectl auth keygen`) or HTTPS")
+	}
 	c, err := client.New(client.Options{
-		BaseURL:    serverURL,
-		Token:      token,
-		Cookie:     saved.Cookie,
-		CACertFile: caCert,
-		Insecure:   insecure,
+		BaseURL:        serverURL,
+		KeyID:          keyID,
+		PrivateKey:     privKeyInline,
+		PrivateKeyFile: privKeyFile,
+		Token:          token,
+		Cookie:         saved.Cookie,
+		CACertFile:     caCert,
+		Insecure:       insecure,
 	})
 	if err != nil {
 		return nil, saved, errUsage("%v", err)
 	}
 	return c, saved, nil
+}
+
+func isPlainRemoteHTTP(rawURL string) bool {
+	if !strings.HasPrefix(strings.ToLower(rawURL), "http://") {
+		return false
+	}
+	host := strings.TrimPrefix(strings.ToLower(rawURL), "http://")
+	if idx := strings.IndexByte(host, '/'); idx >= 0 {
+		host = host[:idx]
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return host != "localhost" && host != "127.0.0.1" && host != "::1"
 }
 
 func (a *cliApp) resolveUser(ctx context.Context, c *client.Client, saved *SavedConfig, flagUser string) (string, error) {
@@ -143,6 +170,8 @@ func newRootCmd(out, errOut io.Writer, configPath string) (*cobra.Command, *cliA
 	root.SetErr(errOut)
 
 	root.PersistentFlags().StringVar(&app.server, "server", "", "Anywhere server base URL (env: ANYWHERE_SERVER)")
+	root.PersistentFlags().StringVar(&app.keyID, "key-id", "", "Ed25519 API key ID for signed requests (env: ANYWHERE_KEY_ID)")
+	root.PersistentFlags().StringVar(&app.privateKeyFile, "private-key", "", "Path to Ed25519 private key file (env: ANYWHERE_PRIVATE_KEY_FILE)")
 	root.PersistentFlags().StringVar(&app.token, "token", "", "Bearer API token (env: ANYWHERE_TOKEN)")
 	root.PersistentFlags().StringVar(&app.caCert, "ca", "", "CA certificate path for TLS verification (env: ANYWHERE_CA_CERT)")
 	root.PersistentFlags().BoolVar(&app.insecure, "insecure", false, "Skip TLS certificate verification (env: ANYWHERE_INSECURE)")
@@ -172,8 +201,9 @@ func (a *cliApp) authCmd() *cobra.Command {
 	var user, pass, otp, saveToken string
 	loginCmd := &cobra.Command{
 		Use:   "login",
-		Short: "Save server URL and credentials (Bearer token or username/password)",
-		Example: "  anywherectl auth login --server https://example.com:1114 --token <api-token>\n" +
+		Short: "Save server URL and credentials (Ed25519 key, Bearer token, or username/password)",
+		Example: "  anywherectl auth login --server http://example.com:1114 --key-id ai-agent --private-key ~/.config/anywhere/ai-agent.key\n" +
+			"  anywherectl auth login --server https://example.com:1114 --api-token <api-token>\n" +
 			"  anywherectl auth login --server https://example.com:1114 --user admin --pass <password> [--otp 123456]",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			saved, err := loadSavedConfig(a.configPath)
@@ -185,7 +215,58 @@ func (a *cliApp) authCmd() *cobra.Command {
 				return errUsage("--server is required")
 			}
 			caCert := firstNonEmpty(a.caCert, os.Getenv("ANYWHERE_CA_CERT"), saved.CACert)
+			keyID := firstNonEmpty(a.keyID, os.Getenv("ANYWHERE_KEY_ID"))
+			privKeyFile := firstNonEmpty(a.privateKeyFile, os.Getenv("ANYWHERE_PRIVATE_KEY_FILE"))
 			tok := firstNonEmpty(saveToken, a.token, os.Getenv("ANYWHERE_TOKEN"))
+
+			if keyID != "" || privKeyFile != "" {
+				if keyID == "" || privKeyFile == "" {
+					return errUsage("both --key-id and --private-key are required for Ed25519 authentication")
+				}
+				absKeyPath, err := filepath.Abs(privKeyFile)
+				if err != nil {
+					return err
+				}
+				c, err := client.New(client.Options{
+					BaseURL:        serverURL,
+					KeyID:          keyID,
+					PrivateKeyFile: absKeyPath,
+					CACertFile:     caCert,
+					Insecure:       a.insecure,
+				})
+				if err != nil {
+					return errUsage("%v", err)
+				}
+				who, err := c.WhoAmI(cmd.Context())
+				if err != nil {
+					return err
+				}
+				cfg := &SavedConfig{
+					Server:         serverURL,
+					KeyID:          keyID,
+					PrivateKeyFile: absKeyPath,
+					UserName:       who.UserName,
+					CACert:         caCert,
+					Insecure:       a.insecure,
+				}
+				if err := saveConfig(a.configPath, cfg); err != nil {
+					return err
+				}
+				if a.jsonMode() {
+					return writeJSON(a.out, map[string]interface{}{
+						"status":           "ok",
+						"server":           serverURL,
+						"key_id":           keyID,
+						"private_key_file": absKeyPath,
+						"user_name":        who.UserName,
+						"is_admin":         who.IsAdmin,
+						"read_only":        who.ReadOnly,
+						"auth_type":        "ed25519",
+					})
+				}
+				_, err = fmt.Fprintf(a.out, "Authenticated to %s as %s (ed25519 key %q, read_only=%v)\n", serverURL, who.UserName, keyID, who.ReadOnly)
+				return err
+			}
 
 			if tok != "" {
 				c, err := client.New(client.Options{
@@ -306,7 +387,59 @@ func (a *cliApp) authCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(loginCmd, whoamiCmd, logoutCmd)
+	var keygenID, keygenOut, keygenUser string
+	var keygenReadOnly bool
+	keygenCmd := &cobra.Command{
+		Use:     "keygen",
+		Short:   "Generate an Ed25519 keypair for asymmetric request signing (safe over HTTP)",
+		Example: "  anywherectl auth keygen --id ai-agent --user admin --read-only",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if keygenID == "" {
+				keygenID = "anywherectl"
+			}
+			if keygenUser == "" {
+				keygenUser = "admin"
+			}
+			outPath := keygenOut
+			if outPath == "" {
+				outPath = filepath.Join(filepath.Dir(a.configPath), keygenID+".key")
+			}
+			pub, priv, err := authsig.GenerateKeyPair()
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(outPath, []byte(authsig.FormatPrivateKey(priv)+"\n"), 0o600); err != nil {
+				return err
+			}
+			pubStr := authsig.FormatPublicKey(pub)
+			snippet := map[string]interface{}{
+				"id":         keygenID,
+				"public_key": pubStr,
+				"user_name":  keygenUser,
+				"read_only":  keygenReadOnly,
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, map[string]interface{}{
+					"key_id":                keygenID,
+					"private_key_file":      outPath,
+					"public_key":            pubStr,
+					"server_config_snippet": snippet,
+				})
+			}
+			_, _ = fmt.Fprintf(a.out, "Private key written to %s (mode 0600, keep secret)\n", outPath)
+			_, _ = fmt.Fprintf(a.out, "Public key: %s\n\nAdd this entry under user_config.api_keys in anywhered.json:\n", pubStr)
+			return writeJSON(a.out, snippet)
+		},
+	}
+	keygenCmd.Flags().StringVar(&keygenID, "id", "anywherectl", "Key ID to register on the server")
+	keygenCmd.Flags().StringVar(&keygenOut, "out", "", "Output path for private key (default: ~/.config/anywhere/<id>.key)")
+	keygenCmd.Flags().StringVarP(&keygenUser, "user", "u", "admin", "Server username to bind in the config snippet")
+	keygenCmd.Flags().BoolVar(&keygenReadOnly, "read-only", false, "Mark key as read-only in the config snippet")
+
+	cmd.AddCommand(loginCmd, keygenCmd, whoamiCmd, logoutCmd)
 	return cmd
 }
 
@@ -800,12 +933,12 @@ func (a *cliApp) whitelistCmd() *cobra.Command {
 // ---- diagnose ----
 
 type diagnoseReport struct {
-	Port          int                    `json:"port"`
-	Healthy       bool                   `json:"healthy"`
-	Issues        []string               `json:"issues"`
-	Proxies       []client.ProxyConfig   `json:"proxies"`
-	ZoneAgents    []agentView            `json:"zone_agents"`
-	RecentDenys   []client.WhitelistDeny `json:"recent_denys"`
+	Port        int                    `json:"port"`
+	Healthy     bool                   `json:"healthy"`
+	Issues      []string               `json:"issues"`
+	Proxies     []client.ProxyConfig   `json:"proxies"`
+	ZoneAgents  []agentView            `json:"zone_agents"`
+	RecentDenys []client.WhitelistDeny `json:"recent_denys"`
 }
 
 func (a *cliApp) diagnoseCmd() *cobra.Command {
