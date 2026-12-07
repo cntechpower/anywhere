@@ -139,7 +139,8 @@ func (h *RpcHandlers) KillAllConnections(_ context.Context, _ *pb.Empty) (*pb.Em
 }
 
 func (h *RpcHandlers) UpdateProxyConfigWhiteList(_ context.Context, input *pb.UpdateProxyConfigWhiteListInput) (*pb.Empty, error) {
-	return &pb.Empty{}, h.s.UpdateProxyConfigWhiteList(input.UserName, input.ZoneName, int(input.RemotePort), input.LocalAddr, input.WhiteCidrs, input.WhiteListEnable)
+	_, err := h.s.UpdateProxyConfigWhiteList(input.UserName, input.ZoneName, int(input.RemotePort), input.LocalAddr, input.WhiteCidrs, input.WhiteListEnable)
+	return &pb.Empty{}, err
 }
 
 func (h *RpcHandlers) GetSummary(_ context.Context, _ *pb.Empty) (*pb.GetSummaryOutput, error) {

@@ -330,22 +330,25 @@ func (s *Server) FlushJoinedConns() {
 	}
 }
 
-func (s *Server) UpdateProxyConfigWhiteList(userName, zoneName string, remotePort int, localAddr, whiteCidrs string, whiteListEnable bool) error {
+func (s *Server) UpdateProxyConfigWhiteList(userName, zoneName string, remotePort int, localAddr, whiteCidrs string, whiteListEnable bool) (*model.ProxyConfig, error) {
 	z, ok := s.getZone(userName, zoneName)
 	if !ok {
-		return fmt.Errorf("no such zone %s", zoneName)
+		return nil, fmt.Errorf("no such zone %s", zoneName)
 	}
 	if err := z.UpdateProxyConfigWhiteListConfig(remotePort, localAddr, whiteCidrs, whiteListEnable); err != nil {
-		return err
+		return nil, err
 	}
-	return configDao.Update(&model.ProxyConfig{
+	if err := configDao.Update(&model.ProxyConfig{
 		UserName:      userName,
 		ZoneName:      zoneName,
 		RemotePort:    remotePort,
 		LocalAddr:     localAddr,
 		IsWhiteListOn: whiteListEnable,
 		WhiteCidrList: whiteCidrs,
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return configDao.Get(userName, zoneName, remotePort, localAddr)
 }
 
 // LoadProxyConfigFile is kept for API compatibility. Configs are restored
