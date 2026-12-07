@@ -30,13 +30,14 @@ CERT_DAYS ?= 825
 
 default: build
 
-.PHONY: help build build_server build_agent test race vet fmt clean newkey rpc api ui build_ci docker_build build_linux docker_test docker_test_clean
+.PHONY: help build build_server build_agent build_cli test race vet fmt clean newkey rpc api ui build_ci docker_build build_linux docker_test docker_test_clean
 
 help:
 	@echo "targets:"
-	@echo "  build          build server and agent binaries into $(BIN_DIR)/"
+	@echo "  build          build server, agent, and anywherectl binaries into $(BIN_DIR)/"
 	@echo "  build_server   build $(BIN_DIR)/anywhered"
 	@echo "  build_agent    build $(BIN_DIR)/anywhere"
+	@echo "  build_cli      build $(BIN_DIR)/anywherectl"
 	@echo "  test           go test ./..."
 	@echo "  race           go test -race ./..."
 	@echo "  vet            go vet ./..."
@@ -58,7 +59,11 @@ build_agent:
 	@mkdir -p $(BIN_DIR)
 	$(GO) build $(LDFLAGS) -o $(BIN_DIR)/anywhere agent/main.go
 
-build: build_server build_agent
+build_cli:
+	@mkdir -p $(BIN_DIR)
+	$(GO) build $(LDFLAGS) -o $(BIN_DIR)/anywherectl ./cmd/anywherectl
+
+build: build_server build_agent build_cli
 
 test:
 	$(GO) test -count=1 $(GO_PKG)
@@ -72,7 +77,7 @@ vet:
 fmt:
 	gofmt -w $$(git ls-files '*.go' | grep -v -e 'api/restapi' -e 'rpc/definitions')
 
-build_ci: vet race build_server build_agent
+build_ci: vet race build_server build_agent build_cli
 
 # Generates a CA and the server/client/http certificates used for mutual TLS.
 # The server certificate carries both serverAuth and clientAuth EKUs because the

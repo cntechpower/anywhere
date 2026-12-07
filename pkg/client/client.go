@@ -1,0 +1,333 @@
+package client
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Options configures an Anywhere HTTP API client.
+type Options struct {
+	BaseURL    string
+	Token      string
+	Cookie     string
+	CACertFile string
+	Insecure   bool
+	Timeout    time.Duration
+}
+
+// APIError is returned when the server responds with a non-2xx HTTP status.
+type APIError struct {
+	StatusCode int    `json:"status_code"`
+	Message    string `json:"message"`
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+// Client talks to the Anywhere server HTTP management API.
+type Client struct {
+	baseURL string
+	token   string
+	cookie  string
+	http    *http.Client
+}
+
+// New constructs a Client from Options.
+func New(opts Options) (*Client, error) {
+	base := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
+	if base == "" {
+		return nil, fmt.Errorf("server URL is required")
+	}
+	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+		base = "https://" + base
+	}
+	if _, err := url.ParseRequestURI(base); err != nil {
+		return nil, fmt.Errorf("invalid server URL %q: %w", base, err)
+	}
+
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		//nolint:gosec // explicit opt-in for self-signed dev servers
+		InsecureSkipVerify: opts.Insecure,
+	}
+	if opts.CACertFile != "" {
+		pemBytes, err := os.ReadFile(opts.CACertFile)
+		if err != nil {
+			return nil, fmt.Errorf("read CA cert %q: %w", opts.CACertFile, err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, fmt.Errorf("no valid PEM certificates in %q", opts.CACertFile)
+		}
+		tlsCfg.RootCAs = pool
+	}
+
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+
+	return &Client{
+		baseURL: base,
+		token:   strings.TrimSpace(opts.Token),
+		cookie:  strings.TrimSpace(opts.Cookie),
+		http: &http.Client{
+			Timeout: timeout,
+			Transport: &http.Transport{
+				TLSClientConfig: tlsCfg,
+			},
+			// Never follow browser login redirects silently.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}, nil
+}
+
+// Login authenticates with username, password, and optional TOTP code,
+// returning the Set-Cookie header value to persist for subsequent calls.
+func (c *Client) Login(ctx context.Context, username, password, otpCode string) (string, error) {
+	form := url.Values{}
+	form.Set("username", username)
+	form.Set("password", password)
+	if otpCode != "" {
+		form.Set("otpcode", otpCode)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/user_login", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", parseAPIError(resp.StatusCode, body)
+	}
+	var cookies []string
+	for _, ck := range resp.Cookies() {
+		cookies = append(cookies, ck.Name+"="+ck.Value)
+	}
+	cookieHeader := strings.Join(cookies, "; ")
+	if cookieHeader != "" {
+		c.cookie = cookieHeader
+	}
+	return cookieHeader, nil
+}
+
+func (c *Client) WhoAmI(ctx context.Context) (*WhoAmI, error) {
+	var out WhoAmI
+	if err := c.getJSON(ctx, "/api/v1/whoami", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Summary(ctx context.Context) (*Summary, error) {
+	var out Summary
+	if err := c.getJSON(ctx, "/api/v1/summary", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) ListZones(ctx context.Context) ([]Zone, error) {
+	var out []Zone
+	if err := c.getJSON(ctx, "/api/v1/zone/list", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Client) ListAgents(ctx context.Context) ([]Agent, error) {
+	var out []Agent
+	if err := c.getJSON(ctx, "/api/v1/agent/list", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Client) ListProxies(ctx context.Context) ([]ProxyConfig, error) {
+	var out []ProxyConfig
+	if err := c.getJSON(ctx, "/api/v1/proxy/list", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("user_name", r.UserName)
+	form.Set("zone_name", r.ZoneName)
+	form.Set("remote_port", strconv.Itoa(r.RemotePort))
+	form.Set("local_addr", r.LocalAddr)
+	form.Set("white_list_enable", strconv.FormatBool(r.WhiteListEnable))
+	form.Set("white_list_ips", r.WhiteListIPs)
+	listenType := r.ListenType
+	if listenType == "" {
+		listenType = "tcp"
+	}
+	form.Set("listen_type", listenType)
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/add", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateProxy(ctx context.Context, r UpdateProxyRequest) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("user_name", r.UserName)
+	form.Set("zone_name", r.ZoneName)
+	form.Set("remote_port", strconv.Itoa(r.RemotePort))
+	form.Set("local_addr", r.LocalAddr)
+	form.Set("white_list_enable", strconv.FormatBool(r.WhiteListEnable))
+	form.Set("white_list_ips", r.WhiteListIPs)
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/update", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteProxy(ctx context.Context, id int64) error {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	return c.postFormJSON(ctx, "/api/v1/proxy/delete", form, nil)
+}
+
+func (c *Client) ListConns(ctx context.Context, userName, zoneName string) ([]ConnItem, error) {
+	q := url.Values{}
+	if userName != "" {
+		q.Set("user_name", userName)
+	}
+	if zoneName != "" {
+		q.Set("zone_name", zoneName)
+	}
+	path := "/api/v1/connection/list"
+	if encoded := q.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var out []ConnItem
+	if err := c.getJSON(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Client) KillConn(ctx context.Context, id int64) error {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	return c.postFormJSON(ctx, "/api/v1/connection/kill", form, nil)
+}
+
+func (c *Client) ListWhitelistDenys(ctx context.Context, limit int) ([]WhitelistDeny, error) {
+	path := "/api/v1/whitelist/denys"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out []WhitelistDeny
+	if err := c.getJSON(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *Client) SupportIP(ctx context.Context) (string, error) {
+	var out string
+	if err := c.getJSON(ctx, "/api/v1/support/ip", &out); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, dst interface{}) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return err
+	}
+	return c.doJSON(req, dst)
+}
+
+func (c *Client) postFormJSON(ctx context.Context, path string, form url.Values, dst interface{}) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return c.doJSON(req, dst)
+}
+
+func (c *Client) doJSON(req *http.Request, dst interface{}) error {
+	req.Header.Set("Accept", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	} else if c.cookie != "" {
+		req.Header.Set("Cookie", c.cookie)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusTemporaryRedirect {
+		return &APIError{StatusCode: http.StatusUnauthorized, Message: "authentication required"}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return parseAPIError(resp.StatusCode, body)
+	}
+	if dst == nil || len(body) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("decode response from %s: %w", req.URL.Path, err)
+	}
+	return nil
+}
+
+func parseAPIError(status int, body []byte) *APIError {
+	msg := strings.TrimSpace(string(body))
+	var strMsg string
+	if err := json.Unmarshal(body, &strMsg); err == nil && strMsg != "" {
+		msg = strMsg
+	} else {
+		var obj map[string]interface{}
+		if err := json.Unmarshal(body, &obj); err == nil {
+			if d, ok := obj["data"].(string); ok && d != "" {
+				msg = d
+			} else if m, ok := obj["message"].(string); ok && m != "" {
+				msg = m
+			}
+		}
+	}
+	if msg == "" {
+		msg = http.StatusText(status)
+	}
+	return &APIError{StatusCode: status, Message: msg}
+}

@@ -16,7 +16,16 @@ type SystemConfig struct {
 }
 
 type UserConfig struct {
-	Users []*User `json:"users"`
+	Users     []*User     `json:"users"`
+	APITokens []*APIToken `json:"api_tokens,omitempty"`
+}
+
+// APIToken is a static bearer token for non-interactive clients (CLI / AI agents).
+type APIToken struct {
+	Name     string `json:"name"`
+	Token    string `json:"token"`
+	UserName string `json:"user_name"`
+	ReadOnly bool   `json:"read_only,omitempty"`
 }
 
 type User struct {

@@ -42,6 +42,20 @@ func Update(config *model.ProxyConfig) (err error) {
 	return
 }
 
+// Get returns the stored proxy config for the natural key.
+func Get(userName, zoneName string, remotePort int, localAddr string) (*model.ProxyConfig, error) {
+	cfg := &model.ProxyConfig{}
+	err := dao.PersistDB().Where("user_name = ?", userName).
+		Where("zone_name = ?", zoneName).
+		Where("remote_port = ?", remotePort).
+		Where("local_addr = ?", localAddr).
+		First(cfg).Error
+	if err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
 func IsExist(userName, zoneName string, remotePort int) (exist bool, err error) {
 	count := int64(0)
 	err = dao.PersistDB().Where("user_name=?", userName).

@@ -1,0 +1,97 @@
+package client
+
+// WhoAmI describes the currently authenticated caller.
+type WhoAmI struct {
+	UserName string `json:"user_name"`
+	IsAdmin  bool   `json:"is_admin"`
+	ReadOnly bool   `json:"read_only"`
+	AuthType string `json:"auth_type"`
+}
+
+// Zone represents a user/zone group reported by /api/v1/zone/list.
+type Zone struct {
+	UserName   string `json:"user_name"`
+	ZoneName   string `json:"zone_name"`
+	AgentCount int64  `json:"agent_count"`
+}
+
+// Agent represents a connected agent reported by /api/v1/agent/list.
+type Agent struct {
+	UserName         string `json:"userName"`
+	ZoneName         string `json:"zoneName"`
+	AgentID          string `json:"agentId"`
+	AgentAdminAddr   string `json:"agentAdminAddr"`
+	LastAckSend      string `json:"lastAckSend"`
+	LastAckRcv       string `json:"lastAckRcv"`
+	ProxyConfigCount int64  `json:"proxyConfigCount"`
+}
+
+// ProxyConfig represents a TCP/UDP proxy rule.
+type ProxyConfig struct {
+	ID                              int64  `json:"id"`
+	UserName                        string `json:"user_name"`
+	ZoneName                        string `json:"zone_name"`
+	RemotePort                      int64  `json:"remote_port"`
+	LocalAddr                       string `json:"local_addr"`
+	IsWhitelistOn                   bool   `json:"is_whitelist_on"`
+	WhitelistIps                    string `json:"whitelist_ips"`
+	ListenType                      string `json:"listen_type"`
+	NetworkFlowLocalToRemoteInBytes int64  `json:"network_flow_local_to_remote_in_bytes"`
+	NetworkFlowRemoteToLocalInBytes int64  `json:"network_flow_remote_to_local_in_bytes"`
+	ProxyConnectCount               int64  `json:"proxy_connect_count"`
+	ProxyConnectRejectCount         int64  `json:"proxy_connect_reject_count"`
+}
+
+// AddProxyRequest holds parameters for POST /api/v1/proxy/add.
+type AddProxyRequest struct {
+	UserName        string
+	ZoneName        string
+	RemotePort      int
+	LocalAddr       string
+	WhiteListEnable bool
+	WhiteListIPs    string
+	ListenType      string
+}
+
+// UpdateProxyRequest holds parameters for POST /api/v1/proxy/update.
+type UpdateProxyRequest struct {
+	UserName        string
+	ZoneName        string
+	RemotePort      int
+	LocalAddr       string
+	WhiteListEnable bool
+	WhiteListIPs    string
+}
+
+// Summary represents /api/v1/summary.
+type Summary struct {
+	AgentTotalCount              int64         `json:"agent_total_count"`
+	ProxyConfigTotalCount        int64         `json:"proxy_config_total_count"`
+	ProxyConnectTotalCount       int64         `json:"proxy_connect_total_count"`
+	ProxyConnectRejectCount      int64         `json:"proxy_connect_reject_count"`
+	CurrentProxyConnectionCount  int64         `json:"current_proxy_connection_count"`
+	NetworkFlowTotalCountInBytes int64         `json:"network_flow_total_count_in_bytes"`
+	ProxyNetworkFlowTop10        []ProxyConfig `json:"proxy_network_flow_top10"`
+	ProxyConnectRejectCountTop10 []ProxyConfig `json:"proxy_connect_reject_count_top10"`
+}
+
+// ConnItem represents an active proxied connection.
+type ConnItem struct {
+	ID            int64  `json:"id"`
+	SrcName       string `json:"src_name"`
+	DstName       string `json:"dst_name"`
+	SrcRemoteAddr string `json:"src_remote_addr"`
+	SrcLocalAddr  string `json:"src_local_addr"`
+	DstRemoteAddr string `json:"dst_remote_addr"`
+	DstLocalAddr  string `json:"dst_local_addr"`
+}
+
+// WhitelistDeny represents a blocked IP record.
+type WhitelistDeny struct {
+	ID        int64  `json:"id"`
+	UserName  string `json:"user_name"`
+	ZoneName  string `json:"zone_name"`
+	LocalAddr string `json:"local_addr"`
+	IP        string `json:"ip"`
+	Ctime     int64  `json:"ctime"`
+}

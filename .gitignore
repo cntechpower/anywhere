@@ -7,7 +7,6 @@ _build
 static
 static/*
 *.tar.gz
-pkg/*
 /bin/gocode.exe
 
 # local credentials and runtime data

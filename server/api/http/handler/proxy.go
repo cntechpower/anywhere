@@ -27,21 +27,14 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 		return nil, err
 	}
 	whiteListIps := util.StringNvl(params.WhiteListIps)
-	if err := a.server.AddProxyConfig(
+	cfg, err := a.server.AddProxyConfigAndReturn(
 		params.UserName, params.ZoneName, int(params.RemotePort), params.LocalAddr,
 		params.WhiteListEnable, whiteListIps, util.StringNvl(params.ListenType),
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
 	}
-	return &models.ProxyConfig{
-		UserName:      params.UserName,
-		ZoneName:      params.ZoneName,
-		IsWhitelistOn: params.WhiteListEnable,
-		LocalAddr:     params.LocalAddr,
-		RemotePort:    params.RemotePort,
-		WhitelistIps:  util.StringNvl(params.WhiteListIps),
-		ListenType:    util.StringNvl(params.ListenType),
-	}, nil
+	return toAPIConfig(cfg), nil
 }
 
 func (a *API) PostV1ProxyDeleteHandler(params v1.PostV1ProxyDeleteParams) (res *models.GenericResponse, err error) {
@@ -65,19 +58,14 @@ func (a *API) UpdateProxyConfigV1(params v1.PostV1ProxyUpdateParams) (*models.Pr
 	if err := a.authorizeUser(params.HTTPRequest, params.UserName); err != nil {
 		return nil, err
 	}
-	if err := a.server.UpdateProxyConfigWhiteList(
+	cfg, err := a.server.UpdateProxyConfigWhiteList(
 		params.UserName, params.ZoneName, int(util.Int64Nvl(params.RemotePort)),
 		params.LocalAddr, util.StringNvl(params.WhiteListIps), util.BoolNvl(params.WhiteListEnable),
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
 	}
-	return &models.ProxyConfig{
-		UserName:      params.UserName,
-		ZoneName:      params.ZoneName,
-		IsWhitelistOn: util.BoolNvl(params.WhiteListEnable),
-		LocalAddr:     params.LocalAddr,
-		WhitelistIps:  util.StringNvl(params.WhiteListIps),
-	}, nil
+	return toAPIConfig(cfg), nil
 }
 
 func (a *API) ListZonesV1(params v1.GetV1ZoneListParams) []*models.Zone {

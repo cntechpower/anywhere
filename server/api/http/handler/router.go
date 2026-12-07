@@ -3,6 +3,7 @@ package handler
 import (
 	stderrors "errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-openapi/errors"
 	"github.com/go-openapi/loads"
@@ -18,7 +19,17 @@ func errorStatusCode(err error) int {
 	if stderrors.Is(err, errForbidden) {
 		return http.StatusForbidden
 	}
-	return http.StatusInternalServerError
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "already exists"), strings.Contains(msg, "address already in use"):
+		return http.StatusConflict
+	case strings.Contains(msg, "does not exist"), strings.Contains(msg, "no such"), strings.Contains(msg, "record not found"):
+		return http.StatusNotFound
+	case strings.Contains(msg, "invalid "), strings.Contains(msg, "init whitelist"):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
 }
 
 // NewRESTHandler wires the generated Swagger operations to an API instance.

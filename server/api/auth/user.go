@@ -18,6 +18,7 @@ import (
 // warning is emitted at startup.
 type UserValidator struct {
 	userPassMap map[string]*model.User
+	apiTokens   []*model.APIToken
 	logHeader   *log.Header
 	dummyHash   []byte
 }
@@ -45,7 +46,34 @@ func NewUserValidator(users *model.UserConfig) *UserValidator {
 			log.Warnf(v.logHeader, "user %q defines both user_password and user_password_hash, the hash wins", user.UserName)
 		}
 	}
+	for _, tok := range users.APITokens {
+		if tok == nil || tok.Token == "" || tok.UserName == "" {
+			continue
+		}
+		if _, exists := v.userPassMap[tok.UserName]; !exists {
+			log.Warnf(v.logHeader, "api token %q references unknown user %q, ignoring", tok.Name, tok.UserName)
+			continue
+		}
+		v.apiTokens = append(v.apiTokens, tok)
+	}
 	return v
+}
+
+// ValidateAPIToken checks a static bearer token in constant time and returns
+// its bound username and read-only flag.
+func (v *UserValidator) ValidateAPIToken(token string) (userName string, readOnly bool, ok bool) {
+	if v == nil || token == "" || len(v.apiTokens) == 0 {
+		return "", false, false
+	}
+	tokenBytes := []byte(token)
+	for _, t := range v.apiTokens {
+		if subtle.ConstantTimeCompare([]byte(t.Token), tokenBytes) == 1 {
+			userName = t.UserName
+			readOnly = t.ReadOnly
+			ok = true
+		}
+	}
+	return userName, readOnly, ok
 }
 
 // ValidateUserPass checks the username/password pair. It never short-circuits

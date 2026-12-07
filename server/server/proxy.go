@@ -9,20 +9,25 @@ import (
 )
 
 func (s *Server) AddProxyConfig(userName, zoneName string, remotePort int, localAddr string, isWhiteListOn bool, whiteList, listenType string) error {
+	_, err := s.AddProxyConfigAndReturn(userName, zoneName, remotePort, localAddr, isWhiteListOn, whiteList, listenType)
+	return err
+}
+
+func (s *Server) AddProxyConfigAndReturn(userName, zoneName string, remotePort int, localAddr string, isWhiteListOn bool, whiteList, listenType string) (*model.ProxyConfig, error) {
 	cfg, err := model.NewProxyConfig(userName, zoneName, remotePort, localAddr, isWhiteListOn, whiteList, listenType)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Persist first so the row ID is known before the config is published to
 	// readers; the embedded config must not be mutated after publication.
 	if err := config.Save(cfg); err != nil {
-		return fmt.Errorf("save proxy config: %w", err)
+		return nil, fmt.Errorf("save proxy config: %w", err)
 	}
 	if err := s.AddProxyConfigByModel(cfg); err != nil {
 		_ = config.Remove(cfg.ID)
-		return err
+		return nil, err
 	}
-	return nil
+	return cfg, nil
 }
 
 func (s *Server) AddProxyConfigByModel(cfg *model.ProxyConfig) error {
