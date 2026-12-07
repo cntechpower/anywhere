@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/cntechpower/anywhere/pkg/authsig"
 	"github.com/cntechpower/anywhere/pkg/client"
 )
 
@@ -118,5 +120,65 @@ func TestCLICommandsAndDiagnose(t *testing.T) {
 	err := root.Execute()
 	if code := exitCodeFor(err); code != exitAuth {
 		t.Fatalf("exitCodeFor(401) = %d, want %d (err=%v)", code, exitAuth, err)
+	}
+}
+
+func TestCLIKeygenAndEd25519AuthFlow(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	keyPath := filepath.Join(dir, "agent.key")
+
+	// 1. Run `auth keygen` to generate keypair.
+	var out, errOut bytes.Buffer
+	root, _ := newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"auth", "keygen", "--id", "my-ai", "--out", keyPath, "--user", "admin", "-o", "json"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("auth keygen failed: %v", err)
+	}
+	var kg map[string]interface{}
+	if err := json.Unmarshal(out.Bytes(), &kg); err != nil {
+		t.Fatalf("unmarshal keygen output: %v", err)
+	}
+	pubStr, _ := kg["public_key"].(string)
+	pub, err := authsig.ParsePublicKey(pubStr)
+	if err != nil {
+		t.Fatalf("invalid generated public key %q: %v", pubStr, err)
+	}
+
+	// 2. Start a mock server that verifies Ed25519 signatures using pub.
+	nonces := authsig.NewNonceCache(2 * authsig.MaxClockSkew)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if err := authsig.VerifyRequest(pub, r, body, nonces, time.Now()); err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":401,"data":"` + err.Error() + `"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(client.WhoAmI{UserName: "admin", IsAdmin: true, AuthType: "ed25519"})
+	}))
+	defer srv.Close()
+
+	// 3. `auth login --key-id --private-key` verifies and saves config.
+	out.Reset()
+	root, _ = newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"auth", "login", "--server", srv.URL, "--key-id", "my-ai", "--private-key", keyPath, "-o", "json"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("auth login with ed25519 failed: %v", err)
+	}
+
+	// 4. Subsequent `auth whoami` automatically signs using saved keypair.
+	out.Reset()
+	root, _ = newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"auth", "whoami", "-o", "json"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("auth whoami with saved ed25519 key failed: %v", err)
+	}
+	var who client.WhoAmI
+	if err := json.Unmarshal(out.Bytes(), &who); err != nil {
+		t.Fatal(err)
+	}
+	if who.UserName != "admin" || who.AuthType != "ed25519" {
+		t.Fatalf("unexpected whoami: %+v", who)
 	}
 }

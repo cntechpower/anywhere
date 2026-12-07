@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -9,6 +11,8 @@ import (
 	"github.com/cntechpower/utils/log"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
+
+	"github.com/cntechpower/anywhere/pkg/authsig"
 )
 
 const (
@@ -72,13 +76,56 @@ func isAuthExempt(path string) bool {
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/assets/")
 }
 
-// SessionFilter requires either a valid Bearer API token or a valid session
-// cookie. API calls get a JSON 401/403 so clients/CLI can react, while browser
-// page requests are redirected to the login page.
+// SessionFilter requires either an Ed25519 signed request, a valid Bearer API
+// token, or a valid session cookie. API calls get a JSON 401/403 so clients/CLI
+// can react, while browser page requests are redirected to the login page.
 func (a *API) SessionFilter(c *gin.Context) {
 	h := log.NewHeader("sessionFilter")
 	path := c.Request.URL.Path
 	if isAuthExempt(path) {
+		c.Next()
+		return
+	}
+
+	if keyID := strings.TrimSpace(c.GetHeader(authsig.HeaderKeyID)); keyID != "" {
+		pub, userName, readOnly, ok := a.users.LookupAPIKey(keyID)
+		if !ok {
+			h.Warnf("unknown api key %q for %s from %s", keyID, path, c.RemoteIP())
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code": apiUnauthorizedCode,
+				"data": "unknown api key",
+			})
+			return
+		}
+		var body []byte
+		if c.Request.Body != nil {
+			var err error
+			body, err = io.ReadAll(io.LimitReader(c.Request.Body, 4<<20))
+			if err != nil {
+				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+					"code": http.StatusBadRequest,
+					"data": "failed to read request body",
+				})
+				return
+			}
+			c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		if err := authsig.VerifyRequest(pub, c.Request, body, a.nonces, time.Now()); err != nil {
+			h.Warnf("ed25519 verify failed for key %q on %s from %s: %v", keyID, path, c.RemoteIP(), err)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code": apiUnauthorizedCode,
+				"data": err.Error(),
+			})
+			return
+		}
+		if readOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"code": http.StatusForbidden,
+				"data": "api key is read-only",
+			})
+			return
+		}
+		c.Request = c.Request.WithContext(withAuthMeta(c.Request.Context(), userName, "ed25519", readOnly))
 		c.Next()
 		return
 	}

@@ -18,14 +18,26 @@ type SystemConfig struct {
 type UserConfig struct {
 	Users     []*User     `json:"users"`
 	APITokens []*APIToken `json:"api_tokens,omitempty"`
+	APIKeys   []*APIKey   `json:"api_keys,omitempty"`
 }
 
 // APIToken is a static bearer token for non-interactive clients (CLI / AI agents).
+// Use over HTTPS only; for plain HTTP prefer APIKey (Ed25519 request signing).
 type APIToken struct {
 	Name     string `json:"name"`
 	Token    string `json:"token"`
 	UserName string `json:"user_name"`
 	ReadOnly bool   `json:"read_only,omitempty"`
+}
+
+// APIKey binds an Ed25519 public key to a user for asymmetric request signing.
+// The private key never crosses the network, protecting against passive sniffing,
+// tampering, and replay even over plain HTTP.
+type APIKey struct {
+	ID        string `json:"id"`
+	PublicKey string `json:"public_key"`
+	UserName  string `json:"user_name"`
+	ReadOnly  bool   `json:"read_only,omitempty"`
 }
 
 type User struct {

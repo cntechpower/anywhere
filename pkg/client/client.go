@@ -1,7 +1,9 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -13,16 +15,21 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cntechpower/anywhere/pkg/authsig"
 )
 
 // Options configures an Anywhere HTTP API client.
 type Options struct {
-	BaseURL    string
-	Token      string
-	Cookie     string
-	CACertFile string
-	Insecure   bool
-	Timeout    time.Duration
+	BaseURL        string
+	KeyID          string
+	PrivateKey     string
+	PrivateKeyFile string
+	Token          string
+	Cookie         string
+	CACertFile     string
+	Insecure       bool
+	Timeout        time.Duration
 }
 
 // APIError is returned when the server responds with a non-2xx HTTP status.
@@ -38,6 +45,8 @@ func (e *APIError) Error() string {
 // Client talks to the Anywhere server HTTP management API.
 type Client struct {
 	baseURL string
+	keyID   string
+	privKey ed25519.PrivateKey
 	token   string
 	cookie  string
 	http    *http.Client
@@ -73,6 +82,24 @@ func New(opts Options) (*Client, error) {
 		tlsCfg.RootCAs = pool
 	}
 
+	var privKey ed25519.PrivateKey
+	if strings.TrimSpace(opts.PrivateKey) != "" {
+		var err error
+		privKey, err = authsig.ParsePrivateKey(opts.PrivateKey)
+		if err != nil {
+			return nil, fmt.Errorf("parse private key: %w", err)
+		}
+	} else if strings.TrimSpace(opts.PrivateKeyFile) != "" {
+		var err error
+		privKey, err = authsig.LoadPrivateKeyFile(opts.PrivateKeyFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(privKey) > 0 && strings.TrimSpace(opts.KeyID) == "" {
+		return nil, fmt.Errorf("key ID is required when using an Ed25519 private key")
+	}
+
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
@@ -80,6 +107,8 @@ func New(opts Options) (*Client, error) {
 
 	return &Client{
 		baseURL: base,
+		keyID:   strings.TrimSpace(opts.KeyID),
+		privKey: privKey,
 		token:   strings.TrimSpace(opts.Token),
 		cookie:  strings.TrimSpace(opts.Cookie),
 		http: &http.Client{
@@ -266,21 +295,26 @@ func (c *Client) getJSON(ctx context.Context, path string, dst interface{}) erro
 	if err != nil {
 		return err
 	}
-	return c.doJSON(req, dst)
+	return c.doJSON(req, nil, dst)
 }
 
 func (c *Client) postFormJSON(ctx context.Context, path string, form url.Values, dst interface{}) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, strings.NewReader(form.Encode()))
+	body := []byte(form.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return c.doJSON(req, dst)
+	return c.doJSON(req, body, dst)
 }
 
-func (c *Client) doJSON(req *http.Request, dst interface{}) error {
+func (c *Client) doJSON(req *http.Request, body []byte, dst interface{}) error {
 	req.Header.Set("Accept", "application/json")
-	if c.token != "" {
+	if c.keyID != "" && len(c.privKey) == ed25519.PrivateKeySize {
+		if err := authsig.SignRequest(req, body, c.keyID, c.privKey); err != nil {
+			return err
+		}
+	} else if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	} else if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
@@ -292,7 +326,7 @@ func (c *Client) doJSON(req *http.Request, dst interface{}) error {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return err
 	}
@@ -300,12 +334,12 @@ func (c *Client) doJSON(req *http.Request, dst interface{}) error {
 		return &APIError{StatusCode: http.StatusUnauthorized, Message: "authentication required"}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return parseAPIError(resp.StatusCode, body)
+		return parseAPIError(resp.StatusCode, respBody)
 	}
-	if dst == nil || len(body) == 0 {
+	if dst == nil || len(respBody) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(body, dst); err != nil {
+	if err := json.Unmarshal(respBody, dst); err != nil {
 		return fmt.Errorf("decode response from %s: %w", req.URL.Path, err)
 	}
 	return nil

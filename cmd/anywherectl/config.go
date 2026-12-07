@@ -10,12 +10,14 @@ import (
 
 // SavedConfig stores CLI connection settings and credentials on disk.
 type SavedConfig struct {
-	Server   string `json:"server,omitempty"`
-	Token    string `json:"token,omitempty"`
-	Cookie   string `json:"cookie,omitempty"`
-	UserName string `json:"user_name,omitempty"`
-	CACert   string `json:"ca_cert,omitempty"`
-	Insecure bool   `json:"insecure,omitempty"`
+	Server         string `json:"server,omitempty"`
+	KeyID          string `json:"key_id,omitempty"`
+	PrivateKeyFile string `json:"private_key_file,omitempty"`
+	Token          string `json:"token,omitempty"`
+	Cookie         string `json:"cookie,omitempty"`
+	UserName       string `json:"user_name,omitempty"`
+	CACert         string `json:"ca_cert,omitempty"`
+	Insecure       bool   `json:"insecure,omitempty"`
 }
 
 func defaultConfigPath() string {

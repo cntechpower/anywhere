@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/cntechpower/anywhere/pkg/authsig"
 	"github.com/cntechpower/anywhere/server/api/auth"
 	"github.com/cntechpower/anywhere/server/server"
 )
@@ -53,10 +54,16 @@ type API struct {
 	server *server.Server
 	users  *auth.UserValidator
 	jwt    *auth.JwtValidator
+	nonces *authsig.NonceCache
 }
 
 func New(s *server.Server, users *auth.UserValidator, jwt *auth.JwtValidator) *API {
-	return &API{server: s, users: users, jwt: jwt}
+	return &API{
+		server: s,
+		users:  users,
+		jwt:    jwt,
+		nonces: authsig.NewNonceCache(2 * authsig.MaxClockSkew),
+	}
 }
 
 func (a *API) Server() *server.Server {

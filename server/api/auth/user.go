@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/ed25519"
 	"crypto/subtle"
 
 	"github.com/cntechpower/utils/log"
@@ -8,7 +9,14 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/cntechpower/anywhere/model"
+	"github.com/cntechpower/anywhere/pkg/authsig"
 )
+
+type parsedAPIKey struct {
+	pub      ed25519.PublicKey
+	userName string
+	readOnly bool
+}
 
 // UserValidator authenticates users from the server configuration.
 //
@@ -19,6 +27,7 @@ import (
 type UserValidator struct {
 	userPassMap map[string]*model.User
 	apiTokens   []*model.APIToken
+	apiKeys     map[string]*parsedAPIKey
 	logHeader   *log.Header
 	dummyHash   []byte
 }
@@ -26,6 +35,7 @@ type UserValidator struct {
 func NewUserValidator(users *model.UserConfig) *UserValidator {
 	v := &UserValidator{
 		userPassMap: make(map[string]*model.User),
+		apiKeys:     make(map[string]*parsedAPIKey),
 		logHeader:   log.NewHeader("UserValidator"),
 	}
 	// Used to keep the failure path roughly constant-time for unknown users.
@@ -56,7 +66,38 @@ func NewUserValidator(users *model.UserConfig) *UserValidator {
 		}
 		v.apiTokens = append(v.apiTokens, tok)
 	}
+	for _, k := range users.APIKeys {
+		if k == nil || k.ID == "" || k.PublicKey == "" || k.UserName == "" {
+			continue
+		}
+		if _, exists := v.userPassMap[k.UserName]; !exists {
+			log.Warnf(v.logHeader, "api key %q references unknown user %q, ignoring", k.ID, k.UserName)
+			continue
+		}
+		pub, err := authsig.ParsePublicKey(k.PublicKey)
+		if err != nil {
+			log.Warnf(v.logHeader, "api key %q has invalid public key: %v, ignoring", k.ID, err)
+			continue
+		}
+		v.apiKeys[k.ID] = &parsedAPIKey{
+			pub:      pub,
+			userName: k.UserName,
+			readOnly: k.ReadOnly,
+		}
+	}
 	return v
+}
+
+// LookupAPIKey returns the Ed25519 public key and bound user metadata for keyID.
+func (v *UserValidator) LookupAPIKey(keyID string) (pub ed25519.PublicKey, userName string, readOnly bool, ok bool) {
+	if v == nil || keyID == "" {
+		return nil, "", false, false
+	}
+	k, exists := v.apiKeys[keyID]
+	if !exists {
+		return nil, "", false, false
+	}
+	return k.pub, k.userName, k.readOnly, true
 }
 
 // ValidateAPIToken checks a static bearer token in constant time and returns
