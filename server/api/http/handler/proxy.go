@@ -27,21 +27,14 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 		return nil, err
 	}
 	whiteListIps := util.StringNvl(params.WhiteListIps)
-	if err := a.server.AddProxyConfig(
+	cfg, err := a.server.AddProxyConfigAndReturn(
 		params.UserName, params.ZoneName, int(params.RemotePort), params.LocalAddr,
 		params.WhiteListEnable, whiteListIps, util.StringNvl(params.ListenType),
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
 	}
-	return &models.ProxyConfig{
-		UserName:      params.UserName,
-		ZoneName:      params.ZoneName,
-		IsWhitelistOn: params.WhiteListEnable,
-		LocalAddr:     params.LocalAddr,
-		RemotePort:    params.RemotePort,
-		WhitelistIps:  util.StringNvl(params.WhiteListIps),
-		ListenType:    util.StringNvl(params.ListenType),
-	}, nil
+	return toAPIConfig(cfg), nil
 }
 
 func (a *API) PostV1ProxyDeleteHandler(params v1.PostV1ProxyDeleteParams) (res *models.GenericResponse, err error) {

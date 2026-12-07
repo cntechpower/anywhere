@@ -79,9 +79,15 @@ func addUIRouter(router *gin.Engine, dir string) error {
 	return nil
 }
 
-func addAPIRouter(router *gin.Engine, restHandler http.Handler) {
+func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 	apiRouter := router.Group("/api")
-	apiRouter.Any("/*any", gin.WrapH(restHandler))
+	apiRouter.Any("/*any", func(c *gin.Context) {
+		if c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/whoami" {
+			a.WhoAmI(c)
+			return
+		}
+		restHandler.ServeHTTP(c.Writer, c.Request)
+	})
 }
 
 // securityHeaders sets a few defensive headers on every response.
@@ -212,7 +218,7 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 		// API-only deployments are valid; the UI just stays unavailable.
 		log.Printf("WARNING: %v, the web UI is disabled. Run `make ui` to build it.", err)
 	}
-	addAPIRouter(router, restHandler)
+	a.addAPIRouter(router, restHandler)
 
 	srv := &http.Server{
 		Addr:              conf.Conf.UiConfig.WebAddr,

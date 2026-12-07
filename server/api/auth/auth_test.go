@@ -165,3 +165,32 @@ func TestJwtSecretTooShort(t *testing.T) {
 		t.Fatal("expected error for short secret")
 	}
 }
+
+func TestValidateAPIToken(t *testing.T) {
+	v := NewUserValidator(&model.UserConfig{
+		Users: []*model.User{
+			{UserName: "admin", UserPass: "pass", IsAdmin: true},
+			{UserName: "alice", UserPass: "pass", IsAdmin: false},
+		},
+		APITokens: []*model.APIToken{
+			{Name: "rw", Token: "tok-admin-rw", UserName: "admin", ReadOnly: false},
+			{Name: "ro", Token: "tok-alice-ro", UserName: "alice", ReadOnly: true},
+			{Name: "ghost", Token: "tok-ghost", UserName: "unknown", ReadOnly: false},
+		},
+	})
+
+	u, ro, ok := v.ValidateAPIToken("tok-admin-rw")
+	if !ok || u != "admin" || ro {
+		t.Fatalf("got (%q, %v, %v), want (admin, false, true)", u, ro, ok)
+	}
+	u, ro, ok = v.ValidateAPIToken("tok-alice-ro")
+	if !ok || u != "alice" || !ro {
+		t.Fatalf("got (%q, %v, %v), want (alice, true, true)", u, ro, ok)
+	}
+	if _, _, ok := v.ValidateAPIToken("tok-ghost"); ok {
+		t.Fatal("token referencing unknown user must be ignored")
+	}
+	if _, _, ok := v.ValidateAPIToken("wrong"); ok {
+		t.Fatal("invalid token must be rejected")
+	}
+}

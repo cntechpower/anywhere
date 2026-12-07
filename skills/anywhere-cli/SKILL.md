@@ -1,0 +1,104 @@
+---
+name: anywhere-cli
+description: Manage and diagnose Anywhere TCP/UDP tunnels using the `anywherectl` CLI. Use when creating, updating, listing, or deleting port-forwarding rules, checking connected agents/zones, inspecting active connections, reviewing whitelist deny logs, or diagnosing why a forwarded port is unreachable.
+---
+
+# Anywhere CLI (`anywherectl`)
+
+`anywherectl` is the management CLI for the Anywhere TCP/UDP tunneling server (`anywhered`). When stdout is not a TTY (such as inside AI agent shell tools), it **automatically outputs structured JSON** to stdout and JSON errors to stderr with semantic exit codes.
+
+## Authentication & Configuration
+
+Prefer environment variables (no secrets in command history):
+
+```bash
+export ANYWHERE_SERVER="https://your-server:1114"
+export ANYWHERE_TOKEN="your-static-api-token"
+# Optional for self-signed server certificates:
+export ANYWHERE_CA_CERT="/path/to/ca.crt"
+# Or, for local dev only:
+# export ANYWHERE_INSECURE=true
+```
+
+Or persist credentials once into `~/.config/anywhere/config.json` (mode `0600`):
+
+```bash
+anywherectl auth login --server https://your-server:1114 --api-token <token>
+# Verify identity and whether the token is read-only:
+anywherectl auth whoami
+```
+
+Server-side static API tokens are configured under `user_config.api_tokens` in `anywhered.json`:
+
+```json
+"api_tokens": [
+  {
+    "name": "ai-readonly",
+    "token": "replace-with-strong-random-token",
+    "user_name": "admin",
+    "read_only": true
+  }
+]
+```
+
+## Core Commands
+
+Always pass `-o json` explicitly if unsure about TTY detection.
+
+### Inspect State (Read-Only)
+```bash
+anywherectl summary                                  # Global counts + Top 10 traffic/rejects
+anywherectl zone list                                # Available zones and online agent counts
+anywherectl agent list [--zone <z>] [--unhealthy]    # Connected agents + 30s heartbeat health
+anywherectl proxy list [--zone <z>] [--port <p>] [--protocol tcp|udp]
+anywherectl conn list [--zone <z>]                   # Active proxied connections
+anywherectl whitelist denys [--limit 20]             # Recent IPs rejected by whitelists
+```
+
+### Diagnose a Port (Start Here When a Tunnel Fails)
+```bash
+anywherectl diagnose --port 8080
+```
+Returns a single JSON report containing:
+- Matching proxy rules on that port
+- Online agents in the target zone and whether their heartbeats are healthy (`< 30s`)
+- Whether the whitelist is enabled with an empty CIDR list (blocking all traffic)
+- Recent whitelist deny records targeting that proxy
+
+### Mutate State (Requires Read-Write Token)
+Preview destructive or state-changing actions with `--dry-run` first when appropriate:
+
+```bash
+# Create a TCP or UDP proxy (auto-infers --user from auth whoami)
+anywherectl proxy add --zone asia-shanghai --port 8080 --target 127.0.0.1:80
+anywherectl proxy add --zone home --port 51820 --target 10.0.0.2:51820 --protocol udp --allow-my-ip
+anywherectl proxy add --zone home --port 2222 --target 10.0.0.5:22 --whitelist "203.0.113.10/32" --if-not-exists
+
+# Update whitelist on an existing proxy
+anywherectl proxy update --zone home --port 2222 --target 10.0.0.5:22 --whitelist-enable=true --whitelist "203.0.113.10/32" --allow-my-ip
+
+# Delete a proxy by ID or by remote port
+anywherectl proxy delete 12
+anywherectl proxy delete --port 8080
+
+# Terminate an active connection
+anywherectl conn kill 42
+```
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0`  | Success |
+| `1`  | Generic / server error |
+| `2`  | Invalid arguments or usage (`400`) |
+| `3`  | Authentication failed or forbidden / read-only token (`401` / `403`) |
+| `4`  | Resource not found (`404`) |
+| `5`  | Conflict, e.g. port already in use or duplicate config (`409`) |
+
+## Agent Guidelines
+
+1. **Verify zones first**: Before running `proxy add`, run `anywherectl zone list` to confirm the exact `zone_name` and that at least one agent is connected.
+2. **Diagnose in one call**: When the user asks why a forwarded port is unreachable, run `anywherectl diagnose --port <port>` first instead of making 4 separate calls.
+3. **Never guess whitelists**: Remember that enabling a whitelist does **not** implicitly allow private subnets (`10/8`, `192.168/16`, `127.0.0.1`). Use `--allow-my-ip` or ask the user for explicit CIDRs.
+4. **Confirm destructive operations**: Before running `proxy delete` or `conn kill` on production tunnels, check the target with `proxy list` / `conn list` (or `--dry-run`) and confirm with the user if the target is ambiguous.

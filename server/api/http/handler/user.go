@@ -72,12 +72,36 @@ func isAuthExempt(path string) bool {
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/assets/")
 }
 
-// SessionFilter requires a valid session token. API calls get a JSON 401 so
-// the UI can react, page requests are redirected to the login page.
+// SessionFilter requires either a valid Bearer API token or a valid session
+// cookie. API calls get a JSON 401/403 so clients/CLI can react, while browser
+// page requests are redirected to the login page.
 func (a *API) SessionFilter(c *gin.Context) {
 	h := log.NewHeader("sessionFilter")
 	path := c.Request.URL.Path
 	if isAuthExempt(path) {
+		c.Next()
+		return
+	}
+
+	if authHeader := c.GetHeader("Authorization"); strings.HasPrefix(authHeader, "Bearer ") {
+		rawToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		userName, readOnly, ok := a.users.ValidateAPIToken(rawToken)
+		if !ok {
+			h.Warnf("invalid bearer token for %s from %s", path, c.RemoteIP())
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code": apiUnauthorizedCode,
+				"data": "invalid api token",
+			})
+			return
+		}
+		if readOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"code": http.StatusForbidden,
+				"data": "api token is read-only",
+			})
+			return
+		}
+		c.Request = c.Request.WithContext(withAuthMeta(c.Request.Context(), userName, "token", readOnly))
 		c.Next()
 		return
 	}
@@ -97,8 +121,20 @@ func (a *API) SessionFilter(c *gin.Context) {
 		redirectToLogin(c)
 		return
 	}
-	c.Request = c.Request.WithContext(withAuthUser(c.Request.Context(), userName))
+	c.Request = c.Request.WithContext(withAuthMeta(c.Request.Context(), userName, "session", false))
 	c.Next()
+}
+
+// WhoAmI reports the authenticated user, role, and token scope for CLI/UI clients.
+func (a *API) WhoAmI(c *gin.Context) {
+	userName, authType, readOnly := authMetaFromRequest(c.Request)
+	isAdmin := userName == "" || (a.users != nil && a.users.IsAdmin(userName))
+	c.JSON(http.StatusOK, gin.H{
+		"user_name": userName,
+		"is_admin":  isAdmin,
+		"read_only": readOnly,
+		"auth_type": authType,
+	})
 }
 
 // UserLogin authenticates username + password and, when enabled for the user,

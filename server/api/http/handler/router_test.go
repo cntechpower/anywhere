@@ -191,3 +191,114 @@ func TestLoginRateLimitIgnoresSpoofedXFF(t *testing.T) {
 		t.Fatalf("rate-limited attempt status = %d, want 429", rec.Code)
 	}
 }
+
+func TestBearerAPITokenAndWhoAmI(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	users := &model.UserConfig{
+		Users: []*model.User{
+			{UserName: "admin", UserPass: "admin", IsAdmin: true},
+			{UserName: "alice", UserPass: "alice-pass", IsAdmin: false},
+		},
+		APITokens: []*model.APIToken{
+			{Name: "admin-rw", Token: "secret-rw-token", UserName: "admin", ReadOnly: false},
+			{Name: "alice-ro", Token: "secret-ro-token", UserName: "alice", ReadOnly: true},
+		},
+	}
+	s, err := server.New("test-server", 1111, users, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+
+	c1, p1 := net.Pipe()
+	defer p1.Close()
+	s.RegisterAgent("admin", "z1", "agent-1", c1)
+
+	jwt, err := auth.NewJwtValidator([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(s, auth.NewUserValidator(users), jwt)
+	restHandler, err := NewRESTHandler(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := gin.New()
+	r.Use(h.SessionFilter)
+	h.addAPIRouter(r, restHandler)
+
+	// Invalid bearer token -> 401.
+	badReq := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)
+	badReq.Header.Set("Authorization", "Bearer invalid")
+	badRec := httptest.NewRecorder()
+	r.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid token status = %d, want 401", badRec.Code)
+	}
+
+	// Read-only token GET /api/v1/whoami -> 200 with expected metadata.
+	roGet := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)
+	roGet.Header.Set("Authorization", "Bearer secret-ro-token")
+	roGetRec := httptest.NewRecorder()
+	r.ServeHTTP(roGetRec, roGet)
+	if roGetRec.Code != http.StatusOK {
+		t.Fatalf("ro whoami status = %d, want 200", roGetRec.Code)
+	}
+	var who map[string]interface{}
+	if err := json.Unmarshal(roGetRec.Body.Bytes(), &who); err != nil {
+		t.Fatal(err)
+	}
+	if who["user_name"] != "alice" || who["read_only"] != true || who["auth_type"] != "token" {
+		t.Fatalf("unexpected whoami payload: %+v", who)
+	}
+
+	// Read-only token POST -> 403.
+	roPost := httptest.NewRequest(http.MethodPost, "/api/v1/proxy/add",
+		strings.NewReader("user_name=alice&zone_name=z1&remote_port=9091&local_addr=127.0.0.1:80&white_list_enable=false"))
+	roPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	roPost.Header.Set("Authorization", "Bearer secret-ro-token")
+	roPostRec := httptest.NewRecorder()
+	r.ServeHTTP(roPostRec, roPost)
+	if roPostRec.Code != http.StatusForbidden {
+		t.Fatalf("ro POST status = %d, want 403", roPostRec.Code)
+	}
+
+	// Read-write token POST /api/v1/proxy/add -> 200 and returns non-zero ID.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	rwPost := httptest.NewRequest(http.MethodPost, "/api/v1/proxy/add",
+		strings.NewReader("user_name=admin&zone_name=z1&remote_port="+
+			strings.TrimSpace(strconvItoa(port))+"&local_addr=127.0.0.1:80&white_list_enable=false"))
+	rwPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rwPost.Header.Set("Authorization", "Bearer secret-rw-token")
+	rwPostRec := httptest.NewRecorder()
+	r.ServeHTTP(rwPostRec, rwPost)
+	if rwPostRec.Code != http.StatusOK {
+		t.Fatalf("rw POST status = %d, body=%s", rwPostRec.Code, rwPostRec.Body.String())
+	}
+	var created map[string]interface{}
+	if err := json.Unmarshal(rwPostRec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := created["id"].(float64); id <= 0 {
+		t.Fatalf("expected non-zero proxy id in response, got %+v", created)
+	}
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var digits []byte
+	for n > 0 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+		n /= 10
+	}
+	return string(digits)
+}

@@ -12,9 +12,18 @@ import (
 var errForbidden = errors.New("forbidden: insufficient permissions")
 
 type authUserContextKey struct{}
+type authReadOnlyContextKey struct{}
+type authTypeContextKey struct{}
 
 func withAuthUser(ctx context.Context, userName string) context.Context {
 	return context.WithValue(ctx, authUserContextKey{}, userName)
+}
+
+func withAuthMeta(ctx context.Context, userName, authType string, readOnly bool) context.Context {
+	ctx = context.WithValue(ctx, authUserContextKey{}, userName)
+	ctx = context.WithValue(ctx, authTypeContextKey{}, authType)
+	ctx = context.WithValue(ctx, authReadOnlyContextKey{}, readOnly)
+	return ctx
 }
 
 func authUserFromRequest(r *http.Request) (string, bool) {
@@ -23,6 +32,19 @@ func authUserFromRequest(r *http.Request) (string, bool) {
 	}
 	u, ok := r.Context().Value(authUserContextKey{}).(string)
 	return u, ok && u != ""
+}
+
+func authMetaFromRequest(r *http.Request) (userName, authType string, readOnly bool) {
+	if r == nil {
+		return "", "none", false
+	}
+	userName, _ = r.Context().Value(authUserContextKey{}).(string)
+	authType, _ = r.Context().Value(authTypeContextKey{}).(string)
+	if authType == "" {
+		authType = "none"
+	}
+	readOnly, _ = r.Context().Value(authReadOnlyContextKey{}).(bool)
+	return userName, authType, readOnly
 }
 
 // API is the HTTP console application. All dependencies are injected so the
