@@ -30,6 +30,7 @@ var errNoHealthyAgent = errors.New("no healthy agent available")
 type IZone interface {
 	IsAgentExists(agentId string) bool
 	RegisterAgent(agentId string, c net.Conn) (isUpdate bool)
+	RegisterAgentMux(agentId string, c net.Conn) error
 	AddProxyConfig(config *model.ProxyConfig) error
 	RemoveProxyConfig(remotePort int, localAddr string) error
 	ListJoinedConnections() []*model.JoinedConnListItem
@@ -65,6 +66,10 @@ type Zone struct {
 	joinedConns    *connlist.JoinedConnList
 	idleTimeout    time.Duration
 
+	// udpSessionRoutes maps sessionID (uint32) -> *udpProxy for lock-free O(1)
+	// response routing on the UDP hot path.
+	udpSessionRoutes sync.Map
+
 	closeCh   chan struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
@@ -99,6 +104,16 @@ func (z *Zone) RegisterAgent(agentId string, c net.Conn) (isUpdate bool) {
 	h.Infof("build admin conn for user %s, zone %s, agent %s", z.userName, z.zoneName, agentId)
 	z.agents[agentId] = zoneagent.NewAgentInfo(z.userName, z.zoneName, agentId, c, z.HandleUDPResponse)
 	return false
+}
+
+func (z *Zone) RegisterAgentMux(agentId string, c net.Conn) error {
+	z.agentsRwMutex.RLock()
+	a, ok := z.agents[agentId]
+	z.agentsRwMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("agent %s is not registered in zone %s", agentId, z.zoneName)
+	}
+	return a.AddMuxSession(c)
 }
 
 func (z *Zone) IsAgentExists(agentId string) bool {
@@ -138,13 +153,23 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 		if err != nil {
 			return fmt.Errorf("listen udp on port %d: %w", cfg.RemotePort, err)
 		}
-		p.udp = newUDPProxy(p, ln, func(preferredAgentID string, sessionID uint32, data []byte) (string, error) {
-			a := z.chooseAgentPrefer(preferredAgentID)
-			if a == nil {
-				return "", errNoHealthyAgent
-			}
-			return a.Info().Id, a.SendUDPData(sessionID, p.LocalAddr, data)
-		})
+		var up *udpProxy
+		up = newUDPProxy(p, ln,
+			func(preferredAgentID string, sessionID uint32, data []byte) (string, error) {
+				a := z.chooseAgentPrefer(preferredAgentID)
+				if a == nil {
+					return "", errNoHealthyAgent
+				}
+				return a.Info().Id, a.SendUDPData(sessionID, p.LocalAddr, data)
+			},
+			func(sessionID uint32) {
+				z.udpSessionRoutes.Store(sessionID, up)
+			},
+			func(sessionID uint32) {
+				z.udpSessionRoutes.Delete(sessionID)
+			},
+		)
+		p.udp = up
 		z.proxyConfigs[key] = p
 		z.wg.Add(1)
 		go z.serveUDP(p)
@@ -310,17 +335,22 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 		return
 	}
 
-	dst, err := z.connectionPool.Get(ctx, p.LocalAddr)
-	if err != nil {
-		_ = c.Close()
-		p.AddConnectRejectedCount(1)
-		log.Infof(log.NewHeader("proxy"), "get conn for %s error: %v", p.LocalAddr, err)
-		return
-	}
-	if dst.GetConn() == nil {
-		_ = c.Close()
-		p.AddConnectRejectedCount(1)
-		return
+	var dst *conn.WrappedConn
+	if stream, agentID, muxErr := z.openMuxTCPStream(p.LocalAddr); muxErr == nil {
+		dst = conn.NewWrappedConn(agentID, stream)
+	} else {
+		dst, err = z.connectionPool.Get(ctx, p.LocalAddr)
+		if err != nil {
+			_ = c.Close()
+			p.AddConnectRejectedCount(1)
+			log.Infof(log.NewHeader("proxy"), "get conn for %s error: %v", p.LocalAddr, err)
+			return
+		}
+		if dst.GetConn() == nil {
+			_ = c.Close()
+			p.AddConnectRejectedCount(1)
+			return
+		}
 	}
 
 	idx := z.joinedConns.Add(ctx, conn.NewWrappedConn(p.LocalAddr, c), dst)
@@ -330,6 +360,18 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 	if err := z.joinedConns.Remove(idx); err != nil {
 		log.Infof(log.NewHeader("proxy"), "remove joined conn %d: %v", idx, err)
 	}
+}
+
+func (z *Zone) openMuxTCPStream(localAddr string) (net.Conn, string, error) {
+	a := z.chooseAgent()
+	if a == nil {
+		return nil, "", errNoHealthyAgent
+	}
+	stream, err := a.OpenTCPStream(localAddr)
+	if err != nil {
+		return nil, "", err
+	}
+	return stream, a.Info().Id, nil
 }
 
 // ---- UDP ----
@@ -356,11 +398,8 @@ func (z *Zone) serveUDP(p *ProxyConfigStats) {
 			h.Errorf("read udp error: %v", err)
 			continue
 		}
-		ip, _, err := net.SplitHostPort(client.String())
-		if err != nil {
-			continue
-		}
-		if !p.acl.IpInWhiteList(nil, ip) {
+		if !p.acl.IPInWhiteList(client.IP) {
+			ip := client.IP.String()
 			p.AddConnectRejectedCount(1)
 			if p.shouldRecordDeny(ip) {
 				_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
@@ -375,20 +414,16 @@ func (z *Zone) HandleUDPResponse(msg *model.UDPDataMsg) {
 	if msg == nil {
 		return
 	}
+	if v, ok := z.udpSessionRoutes.Load(msg.SessionID); ok {
+		v.(*udpProxy).handleResponse(msg)
+		return
+	}
 	z.proxyConfigMutex.RLock()
 	var target *ProxyConfigStats
 	for _, p := range z.proxyConfigs {
-		if p.udp != nil && p.udp.hasSession(msg.SessionID) {
+		if p.udp != nil && p.LocalAddr == msg.LocalAddr {
 			target = p
 			break
-		}
-	}
-	if target == nil {
-		for _, p := range z.proxyConfigs {
-			if p.udp != nil && p.LocalAddr == msg.LocalAddr {
-				target = p
-				break
-			}
 		}
 	}
 	z.proxyConfigMutex.RUnlock()

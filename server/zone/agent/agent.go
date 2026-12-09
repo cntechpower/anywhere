@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cntechpower/utils/log"
+	"github.com/hashicorp/yamux"
 
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/constants"
@@ -21,8 +24,14 @@ import (
 // is considered unhealthy. Agents send a heartbeat every second.
 const healthyTimeout = 30 * time.Second
 
+// ErrNoMuxSession indicates the agent has no active yamux transport sessions
+// (for example, a legacy agent or an agent still establishing mux connections).
+var ErrNoMuxSession = errors.New("no active mux session")
+
 type IAgent interface {
 	ResetAdminConn(c net.Conn)
+	AddMuxSession(c net.Conn) error
+	OpenTCPStream(localAddr string) (net.Conn, error)
 	AskProxyConn(proxyAddr string) error
 	ConsumeProxyToken(proxyAddr, token string) bool
 	Info() *model.AgentInfoInServer
@@ -47,6 +56,14 @@ type Agent struct {
 	mu        sync.Mutex
 	adminConn *conn.WrappedConn
 	cancel    context.CancelFunc
+
+	muxMu       sync.Mutex
+	muxSessions []*yamux.Session
+	muxNext     atomic.Uint64
+
+	udpStreamMu sync.Mutex
+	udpStream   *yamux.Stream
+	udpWriteMu  sync.Mutex
 
 	tokenMu sync.Mutex
 	// tokens maps proxyAddr -> token -> expiry. Tokens are single use and bind
@@ -235,18 +252,184 @@ func (a *Agent) LastAckRcvTime() time.Time {
 }
 
 func (a *Agent) SendUDPData(sessionID uint32, localAddr string, data []byte) error {
+	if a.hasMuxSession() {
+		if err := a.sendBinaryUDP(sessionID, localAddr, data); err == nil {
+			return nil
+		}
+		// Retry once on a fresh binary UDP stream if the previous one died.
+		if a.hasMuxSession() {
+			if err := a.sendBinaryUDP(sessionID, localAddr, data); err == nil {
+				return nil
+			}
+		}
+	}
 	return a.adminConn.Send(model.NewUDPDataMsg(sessionID, localAddr, data))
+}
+
+// AddMuxSession attaches a new yamux transport connection opened by the agent.
+func (a *Agent) AddMuxSession(c net.Conn) error {
+	sess, err := yamux.Client(c, conn.DefaultMuxConfig())
+	if err != nil {
+		return fmt.Errorf("init yamux client for agent %s: %w", a.id, err)
+	}
+	a.muxMu.Lock()
+	// Prune dead sessions before appending.
+	live := a.muxSessions[:0]
+	for _, s := range a.muxSessions {
+		if !s.IsClosed() {
+			live = append(live, s)
+		}
+	}
+	a.muxSessions = append(live, sess)
+	a.muxMu.Unlock()
+	return nil
+}
+
+func (a *Agent) hasMuxSession() bool {
+	a.muxMu.Lock()
+	defer a.muxMu.Unlock()
+	for _, s := range a.muxSessions {
+		if !s.IsClosed() {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) pickMuxSession() *yamux.Session {
+	a.muxMu.Lock()
+	defer a.muxMu.Unlock()
+	live := a.muxSessions[:0]
+	for _, s := range a.muxSessions {
+		if !s.IsClosed() {
+			live = append(live, s)
+		}
+	}
+	a.muxSessions = live
+	if len(live) == 0 {
+		return nil
+	}
+	idx := a.muxNext.Add(1) - 1
+	return live[idx%uint64(len(live))]
+}
+
+// OpenTCPStream opens a multiplexed TCP tunnel stream directly to localAddr
+// without a control-plane round trip or a fresh TCP/TLS handshake.
+func (a *Agent) OpenTCPStream(localAddr string) (net.Conn, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		sess := a.pickMuxSession()
+		if sess == nil {
+			return nil, ErrNoMuxSession
+		}
+		stream, err := sess.OpenStream()
+		if err != nil {
+			_ = sess.Close()
+			continue
+		}
+		if err := conn.WriteTCPStreamHeader(stream, localAddr); err != nil {
+			_ = stream.Close()
+			continue
+		}
+		return conn.WrapMuxStream(stream), nil
+	}
+	return nil, ErrNoMuxSession
+}
+
+func (a *Agent) ensureUDPStream() (*yamux.Stream, error) {
+	a.udpStreamMu.Lock()
+	defer a.udpStreamMu.Unlock()
+	if a.udpStream != nil && !a.udpStream.Session().IsClosed() {
+		return a.udpStream, nil
+	}
+	sess := a.pickMuxSession()
+	if sess == nil {
+		return nil, ErrNoMuxSession
+	}
+	stream, err := sess.OpenStream()
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.WriteUDPStreamHeader(stream); err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	a.udpStream = stream
+	go a.readBinaryUDPStream(stream)
+	return stream, nil
+}
+
+func (a *Agent) dropUDPStream(stream *yamux.Stream) {
+	a.udpStreamMu.Lock()
+	if a.udpStream == stream {
+		a.udpStream = nil
+	}
+	a.udpStreamMu.Unlock()
+	if stream != nil {
+		_ = stream.SetDeadline(time.Now())
+		_ = stream.Close()
+	}
+}
+
+func (a *Agent) sendBinaryUDP(sessionID uint32, localAddr string, data []byte) error {
+	stream, err := a.ensureUDPStream()
+	if err != nil {
+		return err
+	}
+	a.udpWriteMu.Lock()
+	err = conn.WriteBinaryUDP(stream, sessionID, localAddr, data)
+	a.udpWriteMu.Unlock()
+	if err != nil {
+		a.dropUDPStream(stream)
+		return err
+	}
+	return nil
+}
+
+func (a *Agent) readBinaryUDPStream(stream *yamux.Stream) {
+	defer a.dropUDPStream(stream)
+	reader := bufio.NewReaderSize(stream, 64<<10)
+	buf := make([]byte, constants.UDPMaxDatagramSize)
+	for {
+		sessionID, localAddr, payload, err := conn.ReadBinaryUDP(reader, buf)
+		if err != nil {
+			return
+		}
+		if a.onUDPResp != nil {
+			a.onUDPResp(&model.UDPDataMsg{
+				SessionID: sessionID,
+				LocalAddr: localAddr,
+				Data:      payload,
+			})
+		}
+	}
 }
 
 func (a *Agent) Close() {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.cancel != nil {
 		a.cancel()
 		a.cancel = nil
 	}
 	if a.adminConn != nil {
 		_ = a.adminConn.Close()
+	}
+	a.mu.Unlock()
+
+	a.udpStreamMu.Lock()
+	us := a.udpStream
+	a.udpStream = nil
+	a.udpStreamMu.Unlock()
+	if us != nil {
+		_ = us.SetDeadline(time.Now())
+		_ = us.Close()
+	}
+
+	a.muxMu.Lock()
+	sessions := a.muxSessions
+	a.muxSessions = nil
+	a.muxMu.Unlock()
+	for _, s := range sessions {
+		_ = s.Close()
 	}
 }
 

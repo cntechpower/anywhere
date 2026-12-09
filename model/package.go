@@ -17,7 +17,34 @@ const (
 	PkgAuthenticationFail  ReqType = "5"
 	PkgUDPData             ReqType = "6"
 	PkgUDPDataResp         ReqType = "7"
+	PkgMuxRegister         ReqType = "8"
 )
+
+type MuxRegisterMsg struct {
+	AgentGroup string
+	AgentId    string
+	UserName   string
+	PassWord   string
+	Version    string
+}
+
+func NewMuxRegisterMsg(group, id, userName, password string) *RequestMsg {
+	return newRequestMsg(PkgMuxRegister, group, id, "", &MuxRegisterMsg{
+		AgentGroup: group,
+		AgentId:    id,
+		UserName:   userName,
+		PassWord:   password,
+		Version:    constants.AnywhereVersion,
+	})
+}
+
+func ParseMuxRegisterPkg(data []byte) (*MuxRegisterMsg, error) {
+	msg := &MuxRegisterMsg{}
+	if err := json.Unmarshal(data, msg); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
 
 type AgentRegisterMsg struct {
 	AgentGroup string

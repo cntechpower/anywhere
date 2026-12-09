@@ -10,6 +10,7 @@ import (
 
 	"github.com/cntechpower/anywhere/agent/agent"
 	"github.com/cntechpower/anywhere/agent/handler"
+	"github.com/cntechpower/anywhere/constants"
 
 	"github.com/spf13/cobra"
 )
@@ -26,6 +27,7 @@ var tlsInsecure bool
 
 var grpcAddress string
 var connIdToKill int
+var muxConns int
 
 func main() {
 	// init log
@@ -109,6 +111,8 @@ func main() {
 		"server certificate name (must match a SAN of the server certificate)")
 	rootCmd.PersistentFlags().BoolVar(&tlsInsecure, "tls-insecure", false,
 		"skip server certificate verification (only for legacy certificates, insecure)")
+	rootCmd.PersistentFlags().IntVar(&muxConns, "mux-conns", constants.DefaultMuxConns,
+		"number of parallel multiplexed mTLS connections to the server (0 disables mux)")
 	connCmd.AddCommand(connListCmd)
 	connKillCmd.PersistentFlags().IntVar(&connIdToKill, "id", -1, "conn id to kill")
 	connCmd.AddCommand(connKillCmd)
@@ -132,6 +136,7 @@ func run(_ *cobra.Command, _ []string) error {
 	if err := a.SetCredentials(certFile, keyFile, caFile, tlsServerName, tlsInsecure); err != nil {
 		return err
 	}
+	a.SetMuxConns(muxConns)
 	if tlsInsecure {
 		h.Warnf("TLS certificate verification is disabled, do not use this in production")
 	}

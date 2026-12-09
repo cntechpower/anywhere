@@ -121,3 +121,22 @@ func (l *WhiteList) IpInWhiteList(ctx context.Context, ip string) bool {
 	}
 	return false
 }
+
+// IPInWhiteList checks a pre-parsed net.IP with zero string allocations,
+// suitable for per-datagram UDP hot paths.
+func (l *WhiteList) IPInWhiteList(ip net.IP) bool {
+	l.mutex.RLock()
+	defer l.mutex.RUnlock()
+	if !l.enable {
+		return true
+	}
+	if ip == nil {
+		return false
+	}
+	for _, cidr := range l.cidrs {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}

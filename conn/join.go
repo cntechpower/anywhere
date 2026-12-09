@@ -31,6 +31,25 @@ func (a *activityConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+type closeWriter interface {
+	CloseWrite() error
+}
+
+// halfCloseWrite attempts a graceful TCP/TLS half-close on dst. It returns true
+// when half-close is supported so the peer direction can finish draining
+// in-flight data; otherwise callers fall back to closing both connections.
+func halfCloseWrite(c net.Conn) bool {
+	if ac, ok := c.(*activityConn); ok {
+		c = ac.Conn
+	}
+	cw, ok := c.(closeWriter)
+	if !ok {
+		return false
+	}
+	_ = cw.CloseWrite()
+	return true
+}
+
 // relayCopyBufferSize is the per-direction copy buffer used by JoinConn*.
 const relayCopyBufferSize = 128 << 10
 
@@ -100,12 +119,17 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 		// 128KiB per direction pooled via sync.Pool: reduces syscalls and TLS
 		// record overhead for bulk traffic without per-connection heap churn.
 		bufPtr := relayBufPool.Get().(*[]byte)
-		n, _ := io.CopyBuffer(dst, src, *bufPtr)
+		n, err := io.CopyBuffer(dst, src, *bufPtr)
 		relayBufPool.Put(bufPtr)
 		mu.Lock()
 		*counter = n
 		mu.Unlock()
-		// Closing both sides unblocks the peer direction.
+		// On a clean EOF, prefer half-close (CloseWrite) so in-flight data in
+		// the reverse direction is not truncated; otherwise close both sides
+		// immediately to unblock the peer direction.
+		if err == nil && halfCloseWrite(dst) {
+			return
+		}
 		_ = src.Close()
 		_ = dst.Close()
 	}
@@ -114,6 +138,8 @@ func JoinConnWithIdleTimeout(remote, local net.Conn, idle time.Duration) (localT
 	go copyDir(remoteC, localC, &localToRemote)
 	go copyDir(localC, remoteC, &remoteToLocal)
 	wg.Wait()
+	_ = remote.Close()
+	_ = local.Close()
 	if done != nil {
 		close(done)
 	}

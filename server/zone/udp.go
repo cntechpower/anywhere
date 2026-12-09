@@ -16,9 +16,19 @@ import (
 // UDP proxy configs in the same zone never collide on the agent side.
 var nextUDPSessionID atomic.Uint32
 
+const udpPooledBufSize = 4096
+
+var udpBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, udpPooledBufSize)
+		return &b
+	},
+}
+
 type udpOutbound struct {
 	session *udpSession
 	payload []byte
+	pooled  *[]byte
 }
 
 type udpSession struct {
@@ -54,6 +64,8 @@ type udpProxy struct {
 	cfg      *ProxyConfigStats
 	listener *net.UDPConn
 	sendFn   func(preferredAgentID string, sessionID uint32, data []byte) (string, error)
+	onAdd    func(sessionID uint32)
+	onDel    func(sessionID uint32)
 	h        *log.Header
 
 	mu     sync.Mutex
@@ -65,11 +77,19 @@ type udpProxy struct {
 	closeOnce sync.Once
 }
 
-func newUDPProxy(cfg *ProxyConfigStats, listener *net.UDPConn, sendFn func(preferredAgentID string, sessionID uint32, data []byte) (string, error)) *udpProxy {
+func newUDPProxy(
+	cfg *ProxyConfigStats,
+	listener *net.UDPConn,
+	sendFn func(preferredAgentID string, sessionID uint32, data []byte) (string, error),
+	onAdd func(sessionID uint32),
+	onDel func(sessionID uint32),
+) *udpProxy {
 	p := &udpProxy{
 		cfg:      cfg,
 		listener: listener,
 		sendFn:   sendFn,
+		onAdd:    onAdd,
+		onDel:    onDel,
 		h:        log.NewHeader("udp:" + cfg.LocalAddr),
 		byID:     make(map[uint32]*udpSession),
 		byAddr:   make(map[string]*udpSession),
@@ -84,8 +104,8 @@ func newUDPProxy(cfg *ProxyConfigStats, listener *net.UDPConn, sendFn func(prefe
 func (p *udpProxy) session(client *net.UDPAddr) *udpSession {
 	key := client.String()
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if s, ok := p.byAddr[key]; ok {
+		p.mu.Unlock()
 		s.touch()
 		return s
 	}
@@ -97,6 +117,10 @@ func (p *udpProxy) session(client *net.UDPAddr) *udpSession {
 	s.touch()
 	p.byID[id] = s
 	p.byAddr[key] = s
+	p.mu.Unlock()
+	if p.onAdd != nil {
+		p.onAdd(id)
+	}
 	p.cfg.AddConnectCount(1)
 	return s
 }
@@ -110,12 +134,22 @@ func (p *udpProxy) hasSession(id uint32) bool {
 
 func (p *udpProxy) handleDatagram(data []byte, client *net.UDPAddr) {
 	s := p.session(client)
-	payload := make([]byte, len(data))
+	var payload []byte
+	var pooled *[]byte
+	if len(data) <= udpPooledBufSize {
+		pooled = udpBufPool.Get().(*[]byte)
+		payload = (*pooled)[:len(data)]
+	} else {
+		payload = make([]byte, len(data))
+	}
 	copy(payload, data)
 	select {
-	case p.queue <- udpOutbound{session: s, payload: payload}:
+	case p.queue <- udpOutbound{session: s, payload: payload, pooled: pooled}:
 		p.cfg.AddNetworkFlow(0, uint64(len(data)))
 	default:
+		if pooled != nil {
+			udpBufPool.Put(pooled)
+		}
 		// UDP is lossy by design; never block the reader.
 		p.cfg.AddConnectRejectedCount(1)
 	}
@@ -147,6 +181,9 @@ func (p *udpProxy) writeLoop() {
 		case pkt := <-p.queue:
 			preferred := pkt.session.getAgentID()
 			usedAgent, err := p.sendFn(preferred, pkt.session.id, pkt.payload)
+			if pkt.pooled != nil {
+				udpBufPool.Put(pkt.pooled)
+			}
 			if err != nil {
 				p.h.Errorf("send udp datagram to agent error: %v", err)
 				continue
@@ -167,6 +204,7 @@ func (p *udpProxy) cleanupLoop() {
 		case <-p.done:
 			return
 		case <-ticker.C:
+			var expired []uint32
 			p.mu.Lock()
 			for id, s := range p.byID {
 				if s.idleSince() < idle {
@@ -174,8 +212,14 @@ func (p *udpProxy) cleanupLoop() {
 				}
 				delete(p.byID, id)
 				delete(p.byAddr, s.clientAddr.String())
+				expired = append(expired, id)
 			}
 			p.mu.Unlock()
+			if p.onDel != nil {
+				for _, id := range expired {
+					p.onDel(id)
+				}
+			}
 		}
 	}
 }
@@ -184,5 +228,18 @@ func (p *udpProxy) Close() {
 	p.closeOnce.Do(func() {
 		close(p.done)
 		_ = p.listener.Close()
+		var ids []uint32
+		p.mu.Lock()
+		for id := range p.byID {
+			ids = append(ids, id)
+			delete(p.byID, id)
+		}
+		p.byAddr = make(map[string]*udpSession)
+		p.mu.Unlock()
+		if p.onDel != nil {
+			for _, id := range ids {
+				p.onDel(id)
+			}
+		}
 	})
 }

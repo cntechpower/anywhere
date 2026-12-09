@@ -39,6 +39,7 @@ type Agent struct {
 	adminConn  *conn.WrappedConn
 	joinedConn *connlist.JoinedConnList
 	udp        *udpManager
+	muxConns   int
 
 	version string
 
@@ -67,9 +68,19 @@ func New(zone, id, ip, user, password string, port int) (*Agent, error) {
 		password:   password,
 		addr:       addr,
 		joinedConn: connlist.NewJoinedConnList(user, zone),
+		muxConns:   constants.DefaultMuxConns,
 		version:    constants.AnywhereVersion,
 		status:     statusInit,
 	}, nil
+}
+
+// SetMuxConns configures the number of parallel yamux transport connections.
+// Setting 0 disables multiplexing and falls back to per-connection tunnels.
+func (a *Agent) SetMuxConns(n int) {
+	if n < 0 {
+		n = 0
+	}
+	a.muxConns = n
 }
 
 func (a *Agent) SetCredentials(certFile, keyFile, caFile, serverName string, insecure bool) error {
