@@ -11,11 +11,16 @@ const CacheRefreshLogInhibition = 120 //log status generate time cost detail for
 const ProxyConfigFileName = "proxy.json"
 const SystemConfigFile = "anywhered.json"
 
-// anywhered agent proxy connection
+// anywhered agent proxy connection (legacy fallback pool when mux is unavailable)
 const ProxyConnBufferForEachAgent = 10
-const ProxyConnGetRetryMilliseconds = 200
-const ProxyConnGetMaxRetryCount = 5
+const ProxyConnGetRetryMilliseconds = 1000
+const ProxyConnGetMaxRetryCount = 3
 const ProxyConnMaxIdleTimeout = 30
+
+// DefaultMuxConns is the number of parallel mTLS yamux transport connections
+// opened by each agent to the server. Multiple connections avoid single-TCP
+// head-of-line blocking under packet loss while still reusing warm cwnd.
+const DefaultMuxConns = 2
 
 // ProxyMaxConnectionsPerConfig bounds concurrent client connections handled by
 // one proxy config. When the limit is reached new connections are rejected
@@ -37,7 +42,7 @@ const AgentHeartbeatTimeoutSeconds = 300
 
 // UDPDataChannelBuffer is the number of datagrams queued towards an agent per
 // proxy config. When the queue is full datagrams are dropped (UDP semantics).
-const UDPDataChannelBuffer = 1024
+const UDPDataChannelBuffer = 8192
 
 // UDPMaxDatagramSize is the largest UDP payload we forward.
 const UDPMaxDatagramSize = 65535

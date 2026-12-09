@@ -57,7 +57,7 @@ func ListenTcp(addr string) (*net.TCPListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	lc := net.ListenConfig{Control: SocketBufferControl(DefaultSocketBufferSize)}
+	lc := net.ListenConfig{Control: SocketBufferControl(DefaultTCPSocketBufferSize)}
 	ln, err := lc.Listen(context.Background(), "tcp", rAddr.String())
 	if err != nil {
 		return nil, err
@@ -70,11 +70,12 @@ func ListenUdp(addr string) (*net.UDPConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.ListenUDP("udp", rAddr)
+	lc := net.ListenConfig{Control: SocketBufferControl(DefaultUDPSocketBufferSize)}
+	pc, err := lc.ListenPacket(context.Background(), "udp", rAddr.String())
 	if err != nil {
 		return nil, err
 	}
-	return ln, err
+	return pc.(*net.UDPConn), nil
 }
 
 func CheckPathExist(path string) bool {

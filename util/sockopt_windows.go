@@ -4,7 +4,11 @@ package util
 
 import "syscall"
 
-const DefaultSocketBufferSize = 1 << 20
+const (
+	DefaultTCPSocketBufferSize = 0
+	DefaultUDPSocketBufferSize = 4 << 20
+	DefaultSocketBufferSize    = DefaultTCPSocketBufferSize
+)
 
 func SocketBufferControl(size int) func(network, address string, c syscall.RawConn) error {
 	return nil

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -9,8 +10,10 @@ import (
 	"time"
 
 	"github.com/cntechpower/utils/log"
+	"github.com/hashicorp/yamux"
 
 	"github.com/cntechpower/anywhere/conn"
+	"github.com/cntechpower/anywhere/constants"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/util"
 )
@@ -98,7 +101,7 @@ func (a *Agent) dialServer() (*tls.Conn, error) {
 	dialer := net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: 30 * time.Second,
-		Control:   util.SocketBufferControl(util.DefaultSocketBufferSize),
+		Control:   util.SocketBufferControl(util.DefaultTCPSocketBufferSize),
 	}
 	raw, err := dialer.DialContext(a.ctx, "tcp", a.addr.String())
 	if err != nil {
@@ -124,6 +127,13 @@ func (a *Agent) runControlConn() {
 		defer hb.Done()
 		a.heartbeatLoop(connCtx)
 	}()
+	for i := 0; i < a.muxConns; i++ {
+		hb.Add(1)
+		go func(idx int) {
+			defer hb.Done()
+			a.muxLoop(connCtx, idx)
+		}(i)
+	}
 
 	h := log.NewHeader("agentControlConn")
 	msg := &model.RequestMsg{}
@@ -211,7 +221,7 @@ func (a *Agent) newProxyConn(localAddr, token string) {
 	go func() {
 		d := net.Dialer{
 			Timeout: tunnelDialTimeout,
-			Control: util.SocketBufferControl(util.DefaultSocketBufferSize),
+			Control: util.SocketBufferControl(util.DefaultTCPSocketBufferSize),
 		}
 		c, err := d.DialContext(a.ctx, "tcp", localAddr)
 		localCh <- localRes{c: c, err: err}
@@ -240,9 +250,137 @@ func (a *Agent) newProxyConn(localAddr, token string) {
 		return
 	}
 
-	idx := a.joinedConn.Add(context.Background(), wc, conn.NewWrappedConn("server", dst))
+	idx := a.joinedConn.Add(context.Background(), wc, conn.NewWrappedConn(localAddr, dst))
 	conn.JoinConn(wc.GetConn(), dst)
 	if err := a.joinedConn.Remove(idx); err != nil {
 		h.Infof("remove joined conn %d: %v", idx, err)
+	}
+}
+
+// muxLoop maintains one persistent yamux transport connection to the server
+// while the control connection context is alive.
+func (a *Agent) muxLoop(ctx context.Context, idx int) {
+	h := log.NewHeader(fmt.Sprintf("agentMux-%d", idx))
+	wait := 100 * time.Millisecond
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		start := time.Now()
+		if err := a.runMuxSessionOnce(ctx); err != nil && ctx.Err() == nil {
+			h.Infof("mux session ended: %v, retry in %v", err, wait)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) > 5*time.Second {
+			wait = reconnectMinWait
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		if wait < reconnectMinWait {
+			wait = reconnectMinWait
+		} else {
+			wait *= 2
+			if wait > reconnectMaxWait {
+				wait = reconnectMaxWait
+			}
+		}
+	}
+}
+
+func (a *Agent) runMuxSessionOnce(ctx context.Context) error {
+	c, err := a.dialServer()
+	if err != nil {
+		return err
+	}
+	wc := conn.NewWrappedConn("server", c)
+	if err := wc.Send(model.NewMuxRegisterMsg(a.zone, a.id, a.user, a.password)); err != nil {
+		_ = c.Close()
+		return fmt.Errorf("send mux register pkg: %w", err)
+	}
+	sess, err := yamux.Server(c, conn.DefaultMuxConfig())
+	if err != nil {
+		_ = c.Close()
+		return fmt.Errorf("init yamux server: %w", err)
+	}
+
+	sessDone := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = sess.Close()
+		case <-sessDone:
+		}
+	}()
+	defer func() {
+		close(sessDone)
+		_ = sess.Close()
+	}()
+
+	for {
+		stream, err := sess.AcceptStream()
+		if err != nil {
+			return err
+		}
+		go a.handleMuxStream(stream)
+	}
+}
+
+func (a *Agent) handleMuxStream(stream *yamux.Stream) {
+	h := log.NewHeader("agentMuxStream")
+	streamType, localAddr, err := conn.ReadStreamHeader(stream)
+	if err != nil {
+		_ = stream.Close()
+		return
+	}
+	switch streamType {
+	case conn.StreamTypeTCP:
+		d := net.Dialer{
+			Timeout: tunnelDialTimeout,
+			Control: util.SocketBufferControl(util.DefaultTCPSocketBufferSize),
+		}
+		dst, err := d.DialContext(a.ctx, "tcp", localAddr)
+		if err != nil {
+			h.Errorf("dial localAddr %s error: %v", localAddr, err)
+			_ = stream.SetDeadline(time.Now())
+			_ = stream.Close()
+			return
+		}
+		muxConn := conn.WrapMuxStream(stream)
+		idx := a.joinedConn.Add(context.Background(), conn.NewWrappedConn("server", muxConn), conn.NewWrappedConn(localAddr, dst))
+		conn.JoinConn(muxConn, dst)
+		if err := a.joinedConn.Remove(idx); err != nil {
+			h.Infof("remove joined conn %d: %v", idx, err)
+		}
+	case conn.StreamTypeUDP:
+		var writeMu sync.Mutex
+		senderID := a.udp.setBinarySender(func(sessionID uint32, target string, data []byte) error {
+			writeMu.Lock()
+			err := conn.WriteBinaryUDP(stream, sessionID, target, data)
+			writeMu.Unlock()
+			return err
+		})
+		defer a.udp.clearBinarySender(senderID)
+		defer func() {
+			_ = stream.SetDeadline(time.Now())
+			_ = stream.Close()
+		}()
+		reader := bufio.NewReaderSize(stream, 64<<10)
+		buf := make([]byte, constants.UDPMaxDatagramSize)
+		for {
+			sessionID, target, payload, err := conn.ReadBinaryUDP(reader, buf)
+			if err != nil {
+				return
+			}
+			a.udp.HandleBinary(sessionID, target, payload)
+		}
+	default:
+		_ = stream.Close()
 	}
 }

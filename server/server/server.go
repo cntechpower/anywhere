@@ -93,7 +93,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.checkServerInit(); err != nil {
 		return err
 	}
-	lc := net.ListenConfig{Control: util.SocketBufferControl(util.DefaultSocketBufferSize)}
+	lc := net.ListenConfig{Control: util.SocketBufferControl(util.DefaultTCPSocketBufferSize)}
 	rawLn, err := lc.Listen(ctx, "tcp", s.serverAddr.String())
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", s.serverAddr, err)
@@ -184,7 +184,24 @@ func (s *Server) handleNewServerConnection(c net.Conn) {
 			_ = c.Close()
 			return
 		}
-		h.Infof("added data conn for %s from user %s, group %s", m.LocalAddr, m.UserName, m.AgentGroup)
+	case model.PkgMuxRegister:
+		m, err := model.ParseMuxRegisterPkg(msg.Message)
+		if err != nil {
+			h.Errorf("corrupted MuxRegister packet from %s: %v", c.RemoteAddr(), err)
+			_ = c.Close()
+			return
+		}
+		if !s.userValidator.ValidateUserPass(m.UserName, m.PassWord) {
+			h.Errorf("validate userName and password for mux conn from %s failed", c.RemoteAddr())
+			_ = c.Close()
+			return
+		}
+		if err := s.RegisterAgentMux(m.UserName, m.AgentGroup, m.AgentId, c); err != nil {
+			h.Errorf("register mux conn for zone %s, agent %s error: %v", m.AgentGroup, m.AgentId, err)
+			_ = c.Close()
+			return
+		}
+		h.Infof("accepted mux transport connection from zone %s, agent %s", m.AgentGroup, m.AgentId)
 	default:
 		h.Errorf("unknown msg type %s from %s", msg.ReqType, c.RemoteAddr())
 		_ = c.Close()
@@ -221,6 +238,14 @@ func (s *Server) getOrCreateZone(userName, zoneName string) zone.IZone {
 
 func (s *Server) RegisterAgent(userName, zoneName, agentId string, c net.Conn) (isUpdate bool) {
 	return s.getOrCreateZone(userName, zoneName).RegisterAgent(agentId, c)
+}
+
+func (s *Server) RegisterAgentMux(userName, zoneName, agentId string, c net.Conn) error {
+	z, ok := s.getZone(userName, zoneName)
+	if !ok {
+		return fmt.Errorf("zone %s of user %s does not exist", zoneName, userName)
+	}
+	return z.RegisterAgentMux(agentId, c)
 }
 
 func (s *Server) ListAgentInfo() []*model.AgentInfoInServer {

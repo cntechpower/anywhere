@@ -39,24 +39,27 @@ func writeAll(w io.Writer, b []byte) error {
 	return nil
 }
 
-// writeFrame encodes payload as [4-byte little-endian length][payload].
+// writeFrame encodes payload as [4-byte little-endian length][payload] in a
+// single Write call so TLS emits one encrypted record instead of two.
 func writeFrame(w io.Writer, payload []byte) error {
 	if len(payload) > MaxFrameSize {
 		return fmt.Errorf("%w: %d > %d", ErrFrameTooLarge, len(payload), MaxFrameSize)
 	}
-	hdr := make([]byte, frameHeaderSize)
+	total := frameHeaderSize + len(payload)
+	var stackBuf [4096]byte
+	var frame []byte
+	if total <= len(stackBuf) {
+		frame = stackBuf[:total]
+	} else {
+		frame = make([]byte, total)
+	}
 	length := uint32(len(payload))
-	hdr[0] = byte(length)
-	hdr[1] = byte(length >> 8)
-	hdr[2] = byte(length >> 16)
-	hdr[3] = byte(length >> 24)
-	if err := writeAll(w, hdr); err != nil {
-		return err
-	}
-	if len(payload) == 0 {
-		return nil
-	}
-	return writeAll(w, payload)
+	frame[0] = byte(length)
+	frame[1] = byte(length >> 8)
+	frame[2] = byte(length >> 16)
+	frame[3] = byte(length >> 24)
+	copy(frame[frameHeaderSize:], payload)
+	return writeAll(w, frame)
 }
 
 // readFrame reads one frame from r. It blocks until a full frame is available,
