@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cntechpower/anywhere/dao"
+	configDao "github.com/cntechpower/anywhere/dao/config"
 	"github.com/cntechpower/anywhere/model"
 )
 
@@ -108,4 +109,46 @@ func TestShutdownIsIdempotent(t *testing.T) {
 	s := newTestServer(t)
 	shutdownServer(t, s)
 	shutdownServer(t, s)
+}
+
+func TestRestorePersistedZonesAndRemoveOfflineProxy(t *testing.T) {
+	s := newTestServer(t)
+	defer shutdownServer(t, s)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	cfg, err := model.NewProxyConfig("admin", "offline-zone", port, "127.0.0.1:8080", false, "", model.ListenTypeTCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := configDao.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.restorePersistedZones(); err != nil {
+		t.Fatal(err)
+	}
+	list := s.ListProxyConfigs()
+	found := false
+	for _, item := range list {
+		if item.ZoneName == "offline-zone" && item.RemotePort == port {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("expected persisted offline zone proxy config to be listed")
+	}
+	if err := s.RemoveProxyConfigById(cfg.ID); err != nil {
+		t.Fatalf("RemoveProxyConfigById: %v", err)
+	}
+	for _, item := range s.ListProxyConfigs() {
+		if item.ZoneName == "offline-zone" && item.RemotePort == port {
+			t.Fatal("expected offline zone proxy config to be removed")
+		}
+	}
 }

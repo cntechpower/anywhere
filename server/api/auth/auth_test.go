@@ -194,3 +194,34 @@ func TestValidateAPIToken(t *testing.T) {
 		t.Fatal("invalid token must be rejected")
 	}
 }
+
+func TestUserValidatorReload(t *testing.T) {
+	v := NewUserValidator(&model.UserConfig{
+		Users: []*model.User{{UserName: "admin", UserPass: "old", IsAdmin: true}},
+		APITokens: []*model.APIToken{
+			{Name: "t1", Token: "tok-1", UserName: "admin"},
+		},
+	})
+	if !v.ValidateUserPass("admin", "old") {
+		t.Fatal("expected old password to succeed")
+	}
+	v.Reload(&model.UserConfig{
+		Users: []*model.User{{UserName: "admin", UserPass: "new", IsAdmin: true}},
+		APITokens: []*model.APIToken{
+			{Name: "t2", Token: "tok-2", UserName: "admin", ReadOnly: true},
+		},
+	})
+	if v.ValidateUserPass("admin", "old") {
+		t.Fatal("expected old password to fail after reload")
+	}
+	if !v.ValidateUserPass("admin", "new") {
+		t.Fatal("expected new password to succeed after reload")
+	}
+	if _, _, ok := v.ValidateAPIToken("tok-1"); ok {
+		t.Fatal("expected old token to be removed after reload")
+	}
+	u, ro, ok := v.ValidateAPIToken("tok-2")
+	if !ok || u != "admin" || !ro {
+		t.Fatalf("expected reloaded token, got (%q, %v, %v)", u, ro, ok)
+	}
+}

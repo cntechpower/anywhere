@@ -6,7 +6,7 @@ import (
 
 	"github.com/cntechpower/anywhere/constants"
 
-	"github.com/cntechpower/utils/log"
+	"github.com/cntechpower/anywhere/internal/log"
 
 	pb "github.com/cntechpower/anywhere/server/api/rpc/definitions"
 	"github.com/cntechpower/anywhere/server/server"

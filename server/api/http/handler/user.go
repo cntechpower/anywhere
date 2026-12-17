@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cntechpower/utils/log"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/pkg/authsig"
 )
 
@@ -70,7 +70,7 @@ func clearLoginFailures(ip string) {
 func isAuthExempt(path string) bool {
 	switch path {
 	case "/user/login", "/user_login", "/user_logout",
-		"/report", "/metrics", "/manifest.json", "/favicon.ico":
+		"/healthz", "/readyz", "/manifest.json", "/favicon.ico":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/assets/")

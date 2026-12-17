@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,14 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cntechpower/anywhere/server/conf"
-
-	mhttp "github.com/cntechpower/utils/monitor/http"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 
+	"github.com/cntechpower/anywhere/dao"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
+	"github.com/cntechpower/anywhere/server/conf"
 	"github.com/cntechpower/anywhere/util"
 )
 
@@ -156,14 +156,7 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 	router := gin.New()
 	_ = router.SetTrustedProxies(nil)
 
-	options := []mhttp.GinMiddlewareOption{
-		mhttp.WithLog(true, true),
-		mhttp.WithBlackList([]string{"/favicon.ico"}),
-	}
-	if conf.Conf.UiConfig.DebugMode {
-		options = append(options, mhttp.WithTrace())
-	}
-	router.Use(mhttp.GinMiddleware(options...))
+	router.Use(metrics.GinMiddleware())
 	router.Use(securityHeaders)
 	router.Use(csrfProtect)
 	router.Use(gin.Recovery())
@@ -206,17 +199,38 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 	router.Use(sessions.Sessions("anywhere", store))
 
 	if conf.Conf.UiConfig.SkipLogin {
-		log.Print("WARNING: ui_config.skip_login is enabled, the management API is NOT authenticated. " +
+		log.Warnf(log.NewHeader("http"), "ui_config.skip_login is enabled, the management API is NOT authenticated. "+
 			"Never enable this on a public server.")
 	} else {
 		router.Use(a.SessionFilter)
 	}
 
+	router.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	router.GET("/readyz", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		if a.server == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "reason": "server uninitialized"})
+			return
+		}
+		if err := dao.Ping(ctx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "reason": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
+	})
+	router.GET("/metrics", gin.WrapH(metrics.Handler()))
 	router.POST("/user_login", a.UserLogin)
 	router.POST("/user_logout", a.UserLogout)
-	if err := addUIRouter(router, "./static"); err != nil {
+	staticDir := a.staticDir
+	if staticDir == "" {
+		staticDir = "./static"
+	}
+	if err := addUIRouter(router, staticDir); err != nil {
 		// API-only deployments are valid; the UI just stays unavailable.
-		log.Printf("WARNING: %v, the web UI is disabled. Run `make ui` to build it.", err)
+		log.Warnf(log.NewHeader("http"), "%v, the web UI is disabled. Run `make ui` to build it.", err)
 	}
 	a.addAPIRouter(router, restHandler)
 

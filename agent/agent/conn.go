@@ -9,11 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cntechpower/utils/log"
 	"github.com/hashicorp/yamux"
 
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/constants"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/util"
 )
@@ -56,7 +57,8 @@ func (a *Agent) controlLoop() {
 			return
 		}
 		if err := a.connectOnce(); err != nil {
-			h.Errorf("connect to server %s failed: %v, retry in %v", a.addr, err, wait)
+			a.setStatus(statusReconnect)
+			h.Errorf("connect to server %s failed: %v, retry in %v", a.serverAddr, err, wait)
 			if !a.sleep(wait) {
 				return
 			}
@@ -71,7 +73,8 @@ func (a *Agent) controlLoop() {
 		if a.ctx.Err() != nil {
 			return
 		}
-		h.Infof("control connection to %s lost, reconnecting", a.addr)
+		h.Infof("control connection to %s lost, reconnecting", a.serverAddr)
+		a.setStatus(statusReconnect)
 		if !a.sleep(reconnectMinWait) {
 			return
 		}
@@ -93,7 +96,7 @@ func (a *Agent) connectOnce() error {
 	a.lastAckSend.Store(now)
 	a.lastAckRcv.Store(now)
 	a.setStatus(statusRunning)
-	log.Infof(log.NewHeader("agent"), "control connection to %s established", a.addr)
+	log.Infof(log.NewHeader("agent"), "control connection to %s established", a.serverAddr)
 	return nil
 }
 
@@ -103,7 +106,7 @@ func (a *Agent) dialServer() (*tls.Conn, error) {
 		KeepAlive: 30 * time.Second,
 		Control:   util.SocketBufferControl(util.DefaultTCPSocketBufferSize),
 	}
-	raw, err := dialer.DialContext(a.ctx, "tcp", a.addr.String())
+	raw, err := dialer.DialContext(a.ctx, "tcp", a.serverAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +160,11 @@ loop:
 			}
 			go a.newProxyConn(m.LocalAddr, m.Token)
 		case model.PkgReqHeartBeatPong:
-			a.lastAckRcv.Store(time.Now().UnixNano())
+			now := time.Now().UnixNano()
+			a.lastAckRcv.Store(now)
+			if sent := a.lastAckSend.Load(); sent > 0 && now >= sent {
+				metrics.AgentHeartbeatRTT.WithLabelValues(a.user, a.zone, a.id).Observe(time.Duration(now - sent).Seconds())
+			}
 		case model.PkgAuthenticationFail:
 			m, _ := model.ParseAuthenticationFailMsg(msg.Message)
 			h.Errorf("authentication failed: %s, stopping agent", m.ErrorMsg)
@@ -309,6 +316,8 @@ func (a *Agent) runMuxSessionOnce(ctx context.Context) error {
 		_ = c.Close()
 		return fmt.Errorf("init yamux server: %w", err)
 	}
+	a.activeMuxSessions.Add(1)
+	defer a.activeMuxSessions.Add(-1)
 
 	sessDone := make(chan struct{})
 	go func() {

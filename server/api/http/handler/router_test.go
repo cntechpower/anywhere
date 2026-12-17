@@ -419,3 +419,29 @@ func TestEd25519SignedRequestsAndReplayProtection(t *testing.T) {
 		t.Fatalf("rw signed POST status = %d, body=%s", rwPostRec.Code, rwPostRec.Body.String())
 	}
 }
+
+func TestAuthExemptPaths(t *testing.T) {
+	if !isAuthExempt("/healthz") || !isAuthExempt("/readyz") {
+		t.Fatal("health probes must be auth exempt")
+	}
+	if isAuthExempt("/metrics") || isAuthExempt("/report") {
+		t.Fatal("/metrics and /report must require authentication")
+	}
+}
+
+func TestErrorStatusCodeSentinel(t *testing.T) {
+	cases := []struct {
+		err  error
+		want int
+	}{
+		{model.ErrForbidden, http.StatusForbidden},
+		{model.ErrConflict, http.StatusConflict},
+		{model.ErrNotFound, http.StatusNotFound},
+		{model.ErrInvalidArgument, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		if got := errorStatusCode(tc.err); got != tc.want {
+			t.Fatalf("errorStatusCode(%v) = %d, want %d", tc.err, got, tc.want)
+		}
+	}
+}

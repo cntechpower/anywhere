@@ -39,15 +39,15 @@ func (s *Server) AddProxyConfigByModel(cfg *model.ProxyConfig) error {
 }
 
 func (s *Server) RemoveProxyConfig(userName, zoneName string, remotePort int, localAddr string) error {
-	z, ok := s.getZone(userName, zoneName)
-	if !ok {
-		return fmt.Errorf("zone %s of user %s does not exist", zoneName, userName)
-	}
 	if err := util.CheckAddrValid(localAddr); err != nil {
-		return fmt.Errorf("invalid localAddr %s: %w", localAddr, err)
+		return fmt.Errorf("%w: invalid localAddr %s: %v", model.ErrInvalidArgument, localAddr, err)
 	}
-	if err := z.RemoveProxyConfig(remotePort, localAddr); err != nil {
-		return err
+	if z, ok := s.getZone(userName, zoneName); ok {
+		if err := z.RemoveProxyConfig(remotePort, localAddr); err != nil {
+			return err
+		}
+	} else {
+		return fmt.Errorf("%w: zone %s of user %s does not exist", model.ErrNotFound, zoneName, userName)
 	}
 	return config.RemoveByKey(userName, zoneName, remotePort, localAddr)
 }
@@ -55,10 +55,12 @@ func (s *Server) RemoveProxyConfig(userName, zoneName string, remotePort int, lo
 func (s *Server) RemoveProxyConfigById(id uint) error {
 	pc, err := config.GetById(int64(id))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", model.ErrNotFound, err)
 	}
-	if err := s.RemoveProxyConfig(pc.UserName, pc.ZoneName, pc.RemotePort, pc.LocalAddr); err != nil {
-		return err
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.RemoveProxyConfig(pc.RemotePort, pc.LocalAddr); err != nil {
+			return err
+		}
 	}
 	return config.Remove(uint(id))
 }

@@ -1,7 +1,7 @@
 package config
 
 import (
-	"github.com/cntechpower/utils/log"
+	"github.com/cntechpower/anywhere/internal/log"
 
 	"github.com/cntechpower/anywhere/dao"
 	"github.com/cntechpower/anywhere/model"

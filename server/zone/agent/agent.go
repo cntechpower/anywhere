@@ -12,11 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cntechpower/utils/log"
 	"github.com/hashicorp/yamux"
 
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/constants"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
 )
 
@@ -92,6 +93,9 @@ func NewAgentInfo(userName, zoneName, agentId string, c net.Conn, onUDPResp func
 
 func (a *Agent) setAdminConn(c net.Conn) {
 	a.mu.Lock()
+	if c != nil && c.RemoteAddr() != nil {
+		a.remoteAddr = c.RemoteAddr().String()
+	}
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -108,6 +112,7 @@ func (a *Agent) setAdminConn(c net.Conn) {
 }
 
 func (a *Agent) ResetAdminConn(c net.Conn) {
+	metrics.AgentReconnectsTotal.WithLabelValues(a.userName, a.zone, a.id).Inc()
 	a.setAdminConn(c)
 }
 
@@ -230,11 +235,14 @@ func (a *Agent) ConsumeProxyToken(proxyAddr, token string) bool {
 }
 
 func (a *Agent) Info() *model.AgentInfoInServer {
+	a.mu.Lock()
+	remoteAddr := a.remoteAddr
+	a.mu.Unlock()
 	return &model.AgentInfoInServer{
 		UserName:    a.userName,
 		ZoneName:    a.zone,
 		Id:          a.id,
-		RemoteAddr:  a.remoteAddr,
+		RemoteAddr:  remoteAddr,
 		LastAckRcv:  a.LastAckRcvTime(),
 		LastAckSend: time.Unix(0, a.lastAckSend.Load()),
 	}
@@ -281,7 +289,9 @@ func (a *Agent) AddMuxSession(c net.Conn) error {
 		}
 	}
 	a.muxSessions = append(live, sess)
+	count := len(a.muxSessions)
 	a.muxMu.Unlock()
+	metrics.AgentMuxSessions.WithLabelValues(a.userName, a.zone, a.id).Set(float64(count))
 	return nil
 }
 
@@ -306,6 +316,7 @@ func (a *Agent) pickMuxSession() *yamux.Session {
 		}
 	}
 	a.muxSessions = live
+	metrics.AgentMuxSessions.WithLabelValues(a.userName, a.zone, a.id).Set(float64(len(live)))
 	if len(live) == 0 {
 		return nil
 	}
@@ -428,6 +439,7 @@ func (a *Agent) Close() {
 	sessions := a.muxSessions
 	a.muxSessions = nil
 	a.muxMu.Unlock()
+	metrics.AgentMuxSessions.WithLabelValues(a.userName, a.zone, a.id).Set(0)
 	for _, s := range sessions {
 		_ = s.Close()
 	}

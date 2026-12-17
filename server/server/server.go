@@ -10,10 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cntechpower/utils/log"
-
 	configDao "github.com/cntechpower/anywhere/dao/config"
-	"github.com/cntechpower/anywhere/internal/trace"
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/server/api/auth"
 	"github.com/cntechpower/anywhere/server/zone"
@@ -93,6 +91,9 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.checkServerInit(); err != nil {
 		return err
 	}
+	if err := s.restorePersistedZones(); err != nil {
+		log.Warnf(log.NewHeader("serverStart"), "restore persisted zones: %v", err)
+	}
 	lc := net.ListenConfig{Control: util.SocketBufferControl(util.DefaultTCPSocketBufferSize)}
 	rawLn, err := lc.Listen(ctx, "tcp", s.serverAddr.String())
 	if err != nil {
@@ -132,9 +133,16 @@ func (s *Server) acceptLoop() {
 	}
 }
 
+func (s *Server) restorePersistedZones() error {
+	return configDao.Iterator(func(cfg *model.ProxyConfig) {
+		if cfg != nil && cfg.UserName != "" && cfg.ZoneName != "" {
+			s.getOrCreateZone(cfg.UserName, cfg.ZoneName)
+		}
+	})
+}
+
 func (s *Server) handleNewServerConnection(c net.Conn) {
-	span, ctx := trace.New(context.Background(), "handleNewServerConnection")
-	defer span.Finish()
+	ctx := context.Background()
 	h := log.NewHeader("handleNewServerConnection")
 
 	wc := conn.NewWrappedConn(s.serverId, c)
@@ -292,7 +300,7 @@ func (s *Server) ListJoinedConns(userName, zoneName string) ([]*model.GroupConnL
 	if userName != "" && zoneName != "" {
 		z, ok := s.getZone(userName, zoneName)
 		if !ok {
-			return nil, fmt.Errorf("no such zone %s", zoneName)
+			return nil, fmt.Errorf("%w: zone %s", model.ErrNotFound, zoneName)
 		}
 		return append(res, &model.GroupConnList{
 			UserName: userName,
@@ -358,7 +366,7 @@ func (s *Server) FlushJoinedConns() {
 func (s *Server) UpdateProxyConfigWhiteList(userName, zoneName string, remotePort int, localAddr, whiteCidrs string, whiteListEnable bool) (*model.ProxyConfig, error) {
 	z, ok := s.getZone(userName, zoneName)
 	if !ok {
-		return nil, fmt.Errorf("no such zone %s", zoneName)
+		return nil, fmt.Errorf("%w: zone %s", model.ErrNotFound, zoneName)
 	}
 	if err := z.UpdateProxyConfigWhiteListConfig(remotePort, localAddr, whiteCidrs, whiteListEnable); err != nil {
 		return nil, err

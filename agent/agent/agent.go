@@ -10,11 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cntechpower/utils/log"
-
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/constants"
 	"github.com/cntechpower/anywhere/dao/connlist"
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/model"
 	tlsutil "github.com/cntechpower/anywhere/tls"
 )
@@ -33,7 +32,7 @@ type Agent struct {
 	id         string
 	user       string
 	password   string
-	addr       *net.TCPAddr
+	serverAddr string
 	credential *tls.Config
 
 	adminConn  *conn.WrappedConn
@@ -46,8 +45,9 @@ type Agent struct {
 	statusMu sync.RWMutex
 	status   string
 
-	lastAckSend atomic.Int64 // unix nano
-	lastAckRcv  atomic.Int64 // unix nano
+	activeMuxSessions atomic.Int64
+	lastAckSend       atomic.Int64 // unix nano
+	lastAckRcv        atomic.Int64 // unix nano
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -57,16 +57,15 @@ type Agent struct {
 // New builds an agent instance. There is no package level singleton: the
 // caller owns the agent and decides when to start/stop it.
 func New(zone, id, ip, user, password string, port int) (*Agent, error) {
-	addr, err := net.ResolveTCPAddr("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
-	if err != nil {
-		return nil, fmt.Errorf("invalid server address %s:%d: %w", ip, port, err)
+	if ip == "" || port <= 0 || port > 65535 {
+		return nil, fmt.Errorf("invalid server address %s:%d", ip, port)
 	}
 	return &Agent{
 		zone:       zone,
 		id:         id,
 		user:       user,
 		password:   password,
-		addr:       addr,
+		serverAddr: net.JoinHostPort(ip, strconv.Itoa(port)),
 		joinedConn: connlist.NewJoinedConnList(user, zone),
 		muxConns:   constants.DefaultMuxConns,
 		version:    constants.AnywhereVersion,
@@ -155,5 +154,7 @@ func (a *Agent) GetStatus() model.AgentInfoInAgent {
 		ServerAddr:  a.adminConn.GetRemoteAddr(),
 		LastAckSend: time.Unix(0, a.lastAckSend.Load()).Format(constants.DefaultTimeFormat),
 		LastAckRcv:  time.Unix(0, a.lastAckRcv.Load()).Format(constants.DefaultTimeFormat),
+		Status:      status,
+		MuxSessions: a.activeMuxSessions.Load(),
 	}
 }

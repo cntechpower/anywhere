@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/cntechpower/utils/log"
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/gin-gonic/gin"
 
 	"github.com/cntechpower/anywhere/util"

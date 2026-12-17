@@ -11,7 +11,7 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
-	"github.com/cntechpower/utils/log"
+	"github.com/cntechpower/anywhere/internal/log"
 
 	"github.com/cntechpower/anywhere/constants"
 	"github.com/cntechpower/anywhere/model"
@@ -19,6 +19,19 @@ import (
 )
 
 var Conf *model.SystemConfig
+var configFilePath = constants.SystemConfigFile
+
+// SetConfigFile overrides the configuration file path (defaults to anywhered.json).
+func SetConfigFile(path string) {
+	if path != "" {
+		configFilePath = path
+	}
+}
+
+// ConfigFile returns the active configuration file path.
+func ConfigFile() string {
+	return configFilePath
+}
 
 var (
 	initConfig = &model.SystemConfig{
@@ -53,16 +66,25 @@ var (
 	}
 )
 
-// Init loads and validates anywhered.json. Commands that need the config call
-// it lazily so that `anywhered config reset` works on a fresh install.
+// Init loads and validates the configured JSON file. Commands that need the
+// config call it lazily so that `anywhered config reset` works on a fresh install.
 func Init() error {
-	gc, err := parseSystemConfigFile()
+	gc, err := Load()
 	if err != nil {
 		return err
 	}
-	normalize(gc)
 	Conf = gc
 	return nil
+}
+
+// Load parses, validates, and normalizes the configuration file without mutating Conf.
+func Load() (*model.SystemConfig, error) {
+	gc, err := parseSystemConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	normalize(gc)
+	return gc, nil
 }
 
 // normalize fills in values that can be derived at runtime and warns about
@@ -147,10 +169,10 @@ func newConfigIllegalError(sectionName, configName string, err error) error {
 }
 
 func parseSystemConfigFile() (*model.SystemConfig, error) {
-	file, err := os.Open(constants.SystemConfigFile)
+	file, err := os.Open(configFilePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s not found, run `anywhered config reset` to generate it", constants.SystemConfigFile)
+			return nil, fmt.Errorf("%s not found, run `anywhered config reset` to generate it", configFilePath)
 		}
 		return nil, err
 	}
@@ -243,7 +265,7 @@ func WriteSystemConfigFile(config *model.SystemConfig) error {
 	if config == nil {
 		return nil
 	}
-	file, err := os.Create(constants.SystemConfigFile)
+	file, err := os.Create(configFilePath)
 	if err != nil {
 		return err
 	}

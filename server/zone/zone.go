@@ -10,15 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cntechpower/utils/log"
-	"github.com/opentracing/opentracing-go/ext"
-
 	"github.com/cntechpower/anywhere/conn"
 	"github.com/cntechpower/anywhere/constants"
 	"github.com/cntechpower/anywhere/dao/config"
 	"github.com/cntechpower/anywhere/dao/connlist"
 	"github.com/cntechpower/anywhere/dao/whitelist"
-	"github.com/cntechpower/anywhere/internal/trace"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/server/api/auth"
 	zoneagent "github.com/cntechpower/anywhere/server/zone/agent"
@@ -85,7 +83,7 @@ func NewZone(userName, zoneName string, idleTimeout time.Duration) IZone {
 		joinedConns:  connlist.NewJoinedConnList(userName, zoneName),
 		idleTimeout:  idleTimeout,
 	}
-	z.connectionPool = conn.NewConnectionPool(z.requestNewProxyConn)
+	z.connectionPool = conn.NewConnectionPoolForZone(zoneName, z.requestNewProxyConn)
 	if err := z.restoreProxyConfig(); err != nil {
 		log.Errorf(log.NewHeader("restoreProxyConfig"), "restore proxy config for %s/%s: %v", userName, zoneName, err)
 	}
@@ -205,11 +203,14 @@ func (z *Zone) RemoveProxyConfig(remotePort int, localAddr string) error {
 }
 
 func (z *Zone) Infos() []*model.AgentInfoInServer {
+	proxyCount := z.GetProxyConfigCount()
 	z.agentsRwMutex.RLock()
 	defer z.agentsRwMutex.RUnlock()
 	res := make([]*model.AgentInfoInServer, 0, len(z.agents))
 	for _, a := range z.agents {
-		res = append(res, a.Info())
+		info := a.Info()
+		info.ProxyConfigCount = proxyCount
+		res = append(res, info)
 	}
 	return res
 }
@@ -311,33 +312,29 @@ func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener) {
 }
 
 func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
-	span, ctx := trace.New(context.Background(), "handleTCPProxyConnection")
-	defer span.Finish()
-
+	ctx := context.Background()
 	ip, _, err := net.SplitHostPort(c.RemoteAddr().String())
 	if err != nil {
 		_ = c.Close()
 		return
 	}
-	span.SetTag("remote-ip", ip)
-	span.SetTag("local-addr", p.LocalAddr)
-	span.SetTag("server-port", p.RemotePort)
-	span.SetTag("zone-name", p.ZoneName)
+	portStr := strconv.Itoa(p.RemotePort)
 
 	if !p.acl.IpInWhiteList(ctx, ip) {
 		_ = c.Close()
 		p.AddConnectRejectedCount(1)
-		ext.HTTPStatusCode.Set(span, 403)
-		ext.Error.Set(span, true)
+		metrics.WhitelistDenysTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Inc()
 		if p.shouldRecordDeny(ip) {
 			_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
 		}
 		return
 	}
 
+	setupStart := time.Now()
 	var dst *conn.WrappedConn
 	if stream, agentID, muxErr := z.openMuxTCPStream(p.LocalAddr); muxErr == nil {
 		dst = conn.NewWrappedConn(agentID, stream)
+		metrics.TunnelSetupDuration.WithLabelValues(p.ZoneName, "mux").Observe(time.Since(setupStart).Seconds())
 	} else {
 		dst, err = z.connectionPool.Get(ctx, p.LocalAddr)
 		if err != nil {
@@ -351,11 +348,17 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 			p.AddConnectRejectedCount(1)
 			return
 		}
+		metrics.TunnelSetupDuration.WithLabelValues(p.ZoneName, "pool").Observe(time.Since(setupStart).Seconds())
 	}
+
+	metrics.TunnelActiveConnections.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Inc()
+	defer metrics.TunnelActiveConnections.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Dec()
 
 	idx := z.joinedConns.Add(ctx, conn.NewWrappedConn(p.LocalAddr, c), dst)
 	localToRemote, remoteToLocal := conn.JoinConnWithIdleTimeout(dst.GetConn(), c, z.idleTimeout)
 	p.AddNetworkFlow(remoteToLocal, localToRemote)
+	metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "in").Add(float64(remoteToLocal))
+	metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "out").Add(float64(localToRemote))
 	p.AddConnectCount(1)
 	if err := z.joinedConns.Remove(idx); err != nil {
 		log.Infof(log.NewHeader("proxy"), "remove joined conn %d: %v", idx, err)
@@ -401,6 +404,7 @@ func (z *Zone) serveUDP(p *ProxyConfigStats) {
 		if !p.acl.IPInWhiteList(client.IP) {
 			ip := client.IP.String()
 			p.AddConnectRejectedCount(1)
+			metrics.WhitelistDenysTotal.WithLabelValues(p.UserName, p.ZoneName, strconv.Itoa(p.RemotePort), "udp").Inc()
 			if p.shouldRecordDeny(ip) {
 				_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
 			}
@@ -489,7 +493,15 @@ func (z *Zone) PutProxyConnection(ctx context.Context, fromAgentId, localAddr, t
 // ---- joined conns ----
 
 func (z *Zone) ListJoinedConnections() []*model.JoinedConnListItem {
-	return z.joinedConns.List()
+	items := z.joinedConns.List()
+	z.proxyConfigMutex.RLock()
+	for _, p := range z.proxyConfigs {
+		if p.udp != nil {
+			items = append(items, p.udp.snapshotSessions()...)
+		}
+	}
+	z.proxyConfigMutex.RUnlock()
+	return items
 }
 
 func (z *Zone) KillJoinedConnById(id uint) error {

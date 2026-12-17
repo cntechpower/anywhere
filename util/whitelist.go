@@ -5,8 +5,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-
-	"github.com/cntechpower/anywhere/internal/trace"
 )
 
 // WhiteList decides whether a client IP may use a proxy config.
@@ -99,12 +97,7 @@ func NewWhiteList(remotePort int, agentId, localAddr, cidrList string, enable bo
 	return l, nil
 }
 
-func (l *WhiteList) IpInWhiteList(ctx context.Context, ip string) bool {
-	if ctx != nil {
-		span, _ := trace.New(ctx, "WhiteList.IpInWhiteList")
-		defer span.Finish()
-	}
-
+func (l *WhiteList) IpInWhiteList(_ context.Context, ip string) bool {
 	l.mutex.RLock()
 	defer l.mutex.RUnlock()
 	if !l.enable {

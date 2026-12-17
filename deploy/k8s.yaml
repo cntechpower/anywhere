@@ -29,7 +29,7 @@ spec:
               value: admin
             - name: TLS_SERVER_NAME
               value: anywhere.local
-            - name: PASSWORD
+            - name: ANYWHERE_AGENT_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: anywhere-agent
