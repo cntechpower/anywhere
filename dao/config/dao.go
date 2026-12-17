@@ -58,7 +58,7 @@ func Get(userName, zoneName string, remotePort int, localAddr string) (*model.Pr
 
 func IsExist(userName, zoneName string, remotePort int) (exist bool, err error) {
 	count := int64(0)
-	err = dao.PersistDB().Where("user_name=?", userName).
+	err = dao.PersistDB().Model(&model.ProxyConfig{}).Where("user_name=?", userName).
 		Where("zone_name=?", zoneName).
 		Where("remote_port=?", remotePort).Count(&count).Error
 	if err != nil {

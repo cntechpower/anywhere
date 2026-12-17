@@ -39,6 +39,15 @@ export interface ConnItem {
   dst_local_addr?: string;
 }
 
+export interface WhiteListDenyRecordItem {
+  id: number;
+  ctime: number;
+  ip: string;
+  local_addr: string;
+  user_name: string;
+  zone_name: string;
+}
+
 export interface Summary {
   agent_total_count?: number;
   current_proxy_connection_count?: number;

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Input, Popconfirm, Table, message } from "antd";
+import { Button, Input, Popconfirm, Table, Tag, Tooltip, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   DisconnectOutlined,
@@ -21,6 +21,10 @@ import { apiErrorMessage, formatNumber } from "../../utils/format";
 import type { ConnItem, ProxyConfig } from "../../types";
 
 const { Search } = Input;
+
+function isUDPSession(record: ConnItem): boolean {
+  return record.src_name === "udp-client";
+}
 
 function includes(record: ConnItem, keyword: string): boolean {
   if (!keyword) {
@@ -97,8 +101,15 @@ export default function ConnectionList() {
       title: "会话",
       dataIndex: "id",
       key: "id",
-      width: 90,
-      render: (value: number) => <span className="mono-text">#{value}</span>,
+      width: 130,
+      render: (value: number, record: ConnItem) => (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span className="mono-text">#{value}</span>
+          <Tag color={isUDPSession(record) ? "blue" : "green"}>
+            {isUDPSession(record) ? "UDP" : "TCP"}
+          </Tag>
+        </span>
+      ),
     },
     {
       title: "客户端",
@@ -136,51 +147,65 @@ export default function ConnectionList() {
       key: "actions",
       width: 110,
       align: "right",
-      render: (_, record) => (
-        <Popconfirm
-          title={
-            <span>
-              断开该连接？
-              <br />
-              <span className="cell-muted">
-                {record.src_remote_addr} → {record.dst_local_addr}
+      render: (_, record) =>
+        isUDPSession(record) ? (
+          <Tooltip title="UDP 会话按空闲自动超时回收">
+            <Button type="text" size="small" disabled icon={<DisconnectOutlined />} />
+          </Tooltip>
+        ) : (
+          <Popconfirm
+            title={
+              <span>
+                断开该连接？
+                <br />
+                <span className="cell-muted">
+                  {record.src_remote_addr} → {record.dst_local_addr}
+                </span>
               </span>
-            </span>
-          }
-          okText="断开"
-          cancelText="取消"
-          okButtonProps={{ danger: true }}
-          onConfirm={() => killConnection(record)}
-        >
-          <Button
-            type="text"
-            size="small"
-            danger
-            icon={<DisconnectOutlined />}
-            aria-label={`断开连接 ${record.id}`}
-          />
-        </Popconfirm>
-      ),
+            }
+            okText="断开"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => killConnection(record)}
+          >
+            <Button
+              type="text"
+              size="small"
+              danger
+              icon={<DisconnectOutlined />}
+              aria-label={`断开连接 ${record.id}`}
+            />
+          </Popconfirm>
+        ),
     },
   ];
 
   const renderMobileCards = () => (
     <div className="stack">
       {filtered.map((record) => (
-        <article className="conn-card" key={record.id}>
+        <article className="conn-card" key={`${isUDPSession(record) ? "udp" : "tcp"}-${record.id}`}>
           <div className="row-between">
-            <span className="mono-text">#{record.id}</span>
-            <Popconfirm
-              title="断开该连接？"
-              okText="断开"
-              cancelText="取消"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => killConnection(record)}
-            >
-              <Button size="small" danger icon={<DisconnectOutlined />}>
-                断开
-              </Button>
-            </Popconfirm>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="mono-text">#{record.id}</span>
+              <Tag color={isUDPSession(record) ? "blue" : "green"}>
+                {isUDPSession(record) ? "UDP" : "TCP"}
+              </Tag>
+            </span>
+            {isUDPSession(record) ? (
+              <span className="cell-muted">空闲回收</span>
+            ) : (
+              <Popconfirm
+                title="断开该连接？"
+                okText="断开"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => killConnection(record)}
+              >
+                <Button size="small" danger icon={<DisconnectOutlined />}>
+                  断开
+                </Button>
+              </Popconfirm>
+            )}
           </div>
           <div className="divider" />
           <dl className="detail-list">
@@ -285,7 +310,7 @@ export default function ConnectionList() {
                 <div className="panel-body">{renderMobileCards()}</div>
               ) : (
                 <Table<ConnItem>
-                  rowKey="id"
+                  rowKey={(record) => `${isUDPSession(record) ? "udp" : "tcp"}-${record.id}`}
                   columns={columns}
                   dataSource={filtered}
                   pagination={false}
