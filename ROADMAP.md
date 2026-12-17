@@ -25,16 +25,17 @@
 - **依赖瘦身与 `log/slog`**：彻底移除 `cntechpower/utils` 与已归档的 `opentracing`，迁移至标准库 `log/slog`（支持 `--log-level`、`--log-format json|text`）与 `signal.NotifyContext`，二进制体积缩减约 25%。
 - **运维与契约加固**：支持 `--config` / `--data-dir` / `--static-dir`、`SIGHUP` 无损热重载配置与 TLS 证书、离线 Zone 配置恢复与清理、Agent 重连动态 DNS 解析、`ANYWHERE_AGENT_PASSWORD` 环境变量及 Sentinel Error 状态码映射。
 
+### 5. 构建、部署与文档闭环（P2-1）
+- `Makefile` `build_linux` 已纳入 `anywherectl` 交叉编译产物。
+- `deploy/deploy.sh` 已升级为 `systemd` Unit 托管（新增 `deploy/anywhered.service`）、`/readyz` 就绪探活与失败自动回滚；`deploy/k8s.yaml` 已补充 `anywhered` `/healthz` 与 `/readyz` 探针模板。
+- `README.md` 与 `CLAUDE.md` 已同步更新 `anywherectl`、Ed25519 `api_keys`、`yamux` 多路复用、Prometheus 指标、`log/slog` 及 `SIGHUP` 热重载说明。
+
 ---
 
 ## 下一步计划（P2：工程化与长期演进）
 
-### 优先级 1：构建脚本、部署与文档闭环（建议下一步优先推进）
-1. **本地容器 E2E 回归（不接入 GitHub Actions）**：发版前在本地运行 `make docker_test`（Apple Silicon 主机使用 `GO_PLATFORM=linux/arm64 make docker_test`）完成端到端验证。
-2. **`Makefile` 与文档同步**：
-   - 将 `anywherectl` 纳入 `Makefile` `build_linux` 交叉编译产物。
-   - 更新 `README.md` 与 `CLAUDE.md`，补充 `anywherectl`、Ed25519 `api_keys`、`yamux` 多路复用、Prometheus 指标与 `SIGHUP` 热重载说明。
-3. **生产部署模板升级**：将 `deploy/deploy.sh` 从 `pkill + nohup` 升级为 `systemd` Unit 托管 + `/readyz` 健康校验；为 `deploy/k8s.yaml` 补齐 `livenessProbe` / `readinessProbe` 模板。
+### 优先级 1：本地容器 E2E 回归（不接入 GitHub Actions）
+- 发版前在本地运行 `make docker_test`（Apple Silicon 主机使用 `GO_PLATFORM=linux/arm64 make docker_test`）完成端到端验证。
 
 ### 优先级 2：控制台可视化与测试盲区补齐
 1. **前端审计与 UDP 可视化**：在 Web Console 接入 `GET /api/v1/whitelist/denys`（白名单拦截记录展示）以及活跃 UDP 会话标识。

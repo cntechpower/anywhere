@@ -41,3 +41,55 @@ spec:
             requests:
               memory: 256Mi
               cpu: "0.5"
+---
+# Reference server Deployment showing /healthz and /readyz probes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anywhere-server
+  namespace: private
+  labels:
+    app: anywhere-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: anywhere-server
+  template:
+    metadata:
+      labels:
+        app: anywhere-server
+    spec:
+      containers:
+        - name: anywhered
+          image: registry.example.com/cntechpower/anywhered:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - start
+            - --log-format=json
+          ports:
+            - containerPort: 1111
+              name: tunnel
+            - containerPort: 1114
+              name: http-console
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 1114
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 1114
+              scheme: HTTPS
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 512Mi
+              cpu: 1
+            requests:
+              memory: 256Mi
+              cpu: "0.5"

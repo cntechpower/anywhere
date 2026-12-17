@@ -132,7 +132,7 @@ build_linux:
 		-e GOPROXY=$(GOPROXY) -e GOSUMDB=off \
 		-v $(GO_MOD_CACHE_VOLUME):/go/pkg/mod \
 		-v anywhere-go-build-cache:/root/.cache/go-build \
-		$(GO_IMAGE) sh -c 'CGO_ENABLED=1 go build -o bin/linux/anywhered server/main.go && CGO_ENABLED=1 go build -o bin/linux/anywhere agent/main.go'
+		$(GO_IMAGE) sh -c 'CGO_ENABLED=1 go build -o bin/linux/anywhered server/main.go && CGO_ENABLED=1 go build -o bin/linux/anywhere agent/main.go && CGO_ENABLED=0 go build -o bin/linux/anywherectl ./cmd/anywherectl'
 
 docker_test:
 	E2E_PROJECT=$(E2E_PROJECT) ./test/e2e/run.sh

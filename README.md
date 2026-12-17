@@ -22,10 +22,11 @@ Anywhere 是一个内网穿透工具, 类似 [ngrok](https://github.com/inconshr
 
 #### 功能特性
 
-- TCP/UDP 穿透.
-- 全功能的图形化配置管理页面, 添加/删除穿透配置, 节点状态查看, 穿透连接管理.
-- 多可用区高可用, 同一可用区内网中可以同时运行多个 Agent, 单个 Agent 崩溃后不影响功能使用.
-- 流量统计等其他功能
+- TCP/UDP 穿透（支持多连接 `yamux` 多路复用与专用二进制 UDP 流，显著降低高延迟链路建连开销与抖动）。
+- 全功能的图形化配置管理页面, 添加/删除穿透配置, 节点状态查看, 穿透连接管理。
+- `anywherectl` 命令行工具：支持 Agent/Zone/Proxy/Connection 管理、一键诊断（`diagnose`）、Bearer Token 与 Ed25519 非对称签名鉴权（适合脚本与 AI Agent 集成）。
+- 多可用区高可用, 同一可用区内网中可以同时运行多个 Agent, 单个 Agent 崩溃后不影响功能使用。
+- 可观测性：支持 `log/slog` 结构化日志（`--log-level` / `--log-format json|text`）、受鉴权保护的 Prometheus `/metrics` 指标、`/healthz` & `/readyz` 健康探针以及按需开启的 `--pprof-addr`。
 
 #### 安全特性
 
@@ -68,7 +69,7 @@ Agent 端运行的程序与 Server 端程序维持长连接(管理连接, 用于
 依赖: Go 1.22+, Node.js 20+, OpenSSL 1.1.1+, `protoc`(仅在修改协议时需要). 前端使用 Vite + TypeScript.
 
 ```shell script
-make build        # 构建 bin/anywhered 与 bin/anywhere
+make build        # 构建 bin/anywhered、bin/anywhere 与 bin/anywherectl
 make newkey       # 生成 CA / server / client / http 证书(SAN 包含 anywhere.local, localhost, 127.0.0.1)
 make ui           # npm ci + vite build，产物输出到 ./static
 make test         # 单元测试
@@ -92,8 +93,11 @@ cd /usr/local/anywhere
 # 生成配置: 会打印一次性随机管理员密码与 OTP 密钥, 请立即保存
 ./bin/anywhered config reset
 
-nohup ./bin/anywhered start > anywhered.log 2>&1 &
+# 推荐使用 systemd 托管（见 deploy/anywhered.service），或直接带参数启动：
+./bin/anywhered start --config /usr/local/anywhere/anywhered.json --data-dir /usr/local/anywhere --static-dir /usr/local/anywhere/static
 ```
+
+支持通过 `kill -HUP <pid>` 无损热重载 `anywhered.json` 中的用户/API Token/Ed25519 公钥以及服务端 mTLS 证书，无需断开现存隧道。
 
 `anywhered config reset` 生成的 `anywhered.json` 中 `user_password` 与 `otp_code` 均为随机值, 页面登录需要
 `用户名 + 密码 (+ 动态码)`. 如需自定义用户, 可直接编辑配置, 推荐使用 `user_password_hash`(bcrypt) 代替明文
@@ -110,8 +114,25 @@ cd /usr/local/anywhere
 # $SERVER_ADDR 为 Server 地址
 # $USER_NAME / $PASSWORD 为 anywhered.json 中的用户
 # $ZONE_NAME 为可用区名, 可自定义, 如 asia-shanghai
-nohup ./bin/anywhere -i $HOSTNAME -s $SERVER_ADDR -u $USER_NAME -z $ZONE_NAME --pass $PASSWORD \
+# 推荐使用环境变量 ANYWHERE_AGENT_PASSWORD 传递密码，避免在命令行参数中暴露
+export ANYWHERE_AGENT_PASSWORD=$PASSWORD
+nohup ./bin/anywhere -i $HOSTNAME -s $SERVER_ADDR -u $USER_NAME -z $ZONE_NAME \
   --tls-server-name anywhere.local > anywhere.log 2>&1 &
+```
+
+#### 使用 `anywherectl` 管理与诊断
+
+```shell script
+# Ed25519 非对称签名认证（推荐，无需传输长期明文密码/Token）
+./bin/anywherectl auth keygen
+./bin/anywherectl auth login --server https://127.0.0.1:1114 --key-id <id> --private-key ~/.anywhere/key.pem
+
+# 或使用 Bearer Token
+./bin/anywherectl auth login --server https://127.0.0.1:1114 --token <token>
+
+# 查看环境诊断与管理资源
+./bin/anywherectl diagnose
+./bin/anywherectl proxy list
 ```
 
 `--tls-server-name` 必须与 Server 证书的 SAN 一致(默认 `anywhere.local`). 如果仍在使用旧版只含 CN 的证书,
