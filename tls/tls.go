@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,20 +35,40 @@ func loadCertPool(caFile string) (*x509.CertPool, error) {
 // ParseServerTlsConfig builds a mutual TLS server configuration. Client
 // certificates are required and verified against caFile.
 func ParseServerTlsConfig(certFile, keyFile, caFile string) (*tls.Config, error) {
+	cfg, _, err := ParseReloadableServerTlsConfig(certFile, keyFile, caFile)
+	return cfg, err
+}
+
+// ParseReloadableServerTlsConfig builds a mutual TLS server configuration whose
+// leaf certificate can be hot-reloaded without restarting listeners by calling
+// the returned reload function.
+func ParseReloadableServerTlsConfig(certFile, keyFile, caFile string) (*tls.Config, func() error, error) {
 	cert, err := loadKeyPair(certFile, keyFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pool, err := loadCertPool(caFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var current atomic.Pointer[tls.Certificate]
+	current.Store(&cert)
+	reload := func() error {
+		next, err := loadKeyPair(certFile, keyFile)
+		if err != nil {
+			return err
+		}
+		current.Store(&next)
+		return nil
 	}
 	return &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		ClientCAs:    pool,
-		MinVersion:   tls.VersionTLS12,
-	}, nil
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return current.Load(), nil
+		},
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  pool,
+		MinVersion: tls.VersionTLS12,
+	}, reload, nil
 }
 
 // ParseClientTlsConfig builds the agent side configuration.

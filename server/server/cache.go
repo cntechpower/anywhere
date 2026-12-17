@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/cntechpower/utils/log"
-
 	"github.com/cntechpower/anywhere/constants"
+	"github.com/cntechpower/anywhere/dao/whitelist"
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/server/zone"
 )
@@ -64,8 +64,10 @@ func (s *Server) maintenanceLoop(ctx context.Context) {
 	defer s.wg.Done()
 	refreshTicker := time.NewTicker(constants.CacheRefreshLoopTimeSeconds * time.Second)
 	cleanupTicker := time.NewTicker(60 * time.Second)
+	denyCleanupTicker := time.NewTicker(1 * time.Hour)
 	defer refreshTicker.Stop()
 	defer cleanupTicker.Stop()
+	defer denyCleanupTicker.Stop()
 
 	for {
 		select {
@@ -78,6 +80,12 @@ func (s *Server) maintenanceLoop(ctx context.Context) {
 			s.flushStats()
 		case <-cleanupTicker.C:
 			s.cleanupAgents()
+		case <-denyCleanupTicker.C:
+			if deleted, err := whitelist.CleanupOldDenyRecords(7 * 24 * time.Hour); err != nil {
+				log.Errorf(log.NewHeader("maintenanceLoop"), "cleanup whitelist deny records: %v", err)
+			} else if deleted > 0 {
+				log.Infof(log.NewHeader("maintenanceLoop"), "cleaned up %d expired whitelist deny records", deleted)
+			}
 		}
 	}
 }

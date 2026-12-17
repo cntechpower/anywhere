@@ -193,3 +193,42 @@ func TestClientRejectsWrongServerName(t *testing.T) {
 		t.Fatal("expected handshake to fail with a wrong server name")
 	}
 }
+
+func TestReloadableServerTlsConfig(t *testing.T) {
+	c1 := generateCerts(t, []string{"first.local"})
+	c2 := generateCerts(t, []string{"second.local"})
+
+	serverCfg, reload, err := ParseReloadableServerTlsConfig(c1.serverCert, c1.serverKey, c1.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert1, err := serverCfg.GetCertificate(&tls.ClientHelloInfo{})
+	if err != nil || len(cert1.Certificate) == 0 {
+		t.Fatalf("GetCertificate initial: %v", err)
+	}
+	if err := os.WriteFile(c1.serverCert, mustReadFile(t, c2.serverCert), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c1.serverKey, mustReadFile(t, c2.serverKey), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reload(); err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	cert2, err := serverCfg.GetCertificate(&tls.ClientHelloInfo{})
+	if err != nil || len(cert2.Certificate) == 0 {
+		t.Fatalf("GetCertificate reloaded: %v", err)
+	}
+	if string(cert1.Certificate[0]) == string(cert2.Certificate[0]) {
+		t.Fatal("expected reloaded certificate bytes to change")
+	}
+}
+
+func mustReadFile(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

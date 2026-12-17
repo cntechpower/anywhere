@@ -1,13 +1,15 @@
 package dao
 
 import (
+	"context"
 	"database/sql"
 	"os"
 
-	"github.com/cntechpower/utils/log"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/cntechpower/anywhere/internal/log"
 )
 
 var (
@@ -55,6 +57,14 @@ func Close() {
 	if sqlDB != nil {
 		_ = sqlDB.Close()
 	}
+}
+
+// Ping verifies the underlying SQLite connection is reachable.
+func Ping(ctx context.Context) error {
+	if sqlDB == nil {
+		return nil
+	}
+	return sqlDB.PingContext(ctx)
 }
 
 func PersistDB() *gorm.DB {

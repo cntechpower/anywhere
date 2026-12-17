@@ -51,18 +51,26 @@ func authMetaFromRequest(r *http.Request) (userName, authType string, readOnly b
 // API is the HTTP console application. All dependencies are injected so the
 // handler layer has no package level singletons and can be exercised in tests.
 type API struct {
-	server *server.Server
-	users  *auth.UserValidator
-	jwt    *auth.JwtValidator
-	nonces *authsig.NonceCache
+	server    *server.Server
+	users     *auth.UserValidator
+	jwt       *auth.JwtValidator
+	nonces    *authsig.NonceCache
+	staticDir string
 }
 
 func New(s *server.Server, users *auth.UserValidator, jwt *auth.JwtValidator) *API {
 	return &API{
-		server: s,
-		users:  users,
-		jwt:    jwt,
-		nonces: authsig.NewNonceCache(2 * authsig.MaxClockSkew),
+		server:    s,
+		users:     users,
+		jwt:       jwt,
+		nonces:    authsig.NewNonceCache(2 * authsig.MaxClockSkew),
+		staticDir: "./static",
+	}
+}
+
+func (a *API) SetStaticDir(dir string) {
+	if dir != "" {
+		a.staticDir = dir
 	}
 }
 

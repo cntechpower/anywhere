@@ -2,21 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/pprof"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	"github.com/cntechpower/utils/log"
-	xos "github.com/cntechpower/utils/os"
+	"github.com/spf13/cobra"
 
 	"github.com/cntechpower/anywhere/agent/agent"
 	"github.com/cntechpower/anywhere/agent/handler"
 	"github.com/cntechpower/anywhere/constants"
-
-	"github.com/spf13/cobra"
-)
-
-const (
-	app = "main.anywhere-agent"
+	"github.com/cntechpower/anywhere/internal/log"
 )
 
 var serverPort int
@@ -28,25 +28,30 @@ var tlsInsecure bool
 var grpcAddress string
 var connIdToKill int
 var muxConns int
+var logLevel string
+var logFormat string
+var pprofAddr string
 
 func main() {
-	// init log
-	esAddr := os.Getenv("ES_ADDR")
-	logOptions := make([]log.Option, 0)
-	logOptions = append(logOptions, log.WithStd(log.OutputTypeText))
-	if esAddr != "" {
-		logOptions = append(logOptions, log.WithEs(app, esAddr))
+	defaultLevel := os.Getenv("ANYWHERE_LOG_LEVEL")
+	if defaultLevel == "" {
+		defaultLevel = "info"
 	}
-	log.Init(logOptions...)
-	defer log.Close()
+	defaultFormat := os.Getenv("ANYWHERE_LOG_FORMAT")
+	if defaultFormat == "" {
+		defaultFormat = "text"
+	}
 
 	var rootCmd = &cobra.Command{
 		Use:   "anywhere --help",
 		Short: "This is A Proxy Agent ",
 		Long:  "anywhere agent - " + version,
+		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+			return log.Init(logLevel, logFormat)
+		},
 		Run: func(cmd *cobra.Command, args []string) {
 			if err := run(cmd, args); err != nil {
-				panic(err)
+				log.Fatalf(log.NewHeader("agentMain"), "%s", err.Error())
 			}
 		},
 	}
@@ -97,13 +102,16 @@ func main() {
 			}
 		},
 	}
+	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", defaultLevel, "log level (debug|info|warn|error)")
+	rootCmd.PersistentFlags().StringVar(&logFormat, "log-format", defaultFormat, "log format (text|json)")
+	rootCmd.PersistentFlags().StringVar(&pprofAddr, "pprof-addr", "", "optional listen address for net/http/pprof (e.g. 127.0.0.1:6061)")
 	rootCmd.PersistentFlags().StringVarP(&serverIp, "server-ip", "s", "127.0.0.1", "anywhered server address")
 	rootCmd.PersistentFlags().IntVarP(&serverPort, "server-port", "p", 1111, "anywhered server port")
 	rootCmd.PersistentFlags().StringVarP(&zoneName, "zone-name", "z", "asia-shanghai", "anywhere agent group")
 	rootCmd.PersistentFlags().StringVarP(&agentId, "agent-id", "i", "anywhere-agent-1", "anywhere agent id")
 	rootCmd.PersistentFlags().StringVar(&grpcAddress, "grpc-address", "127.0.0.1:1110", "anywhere agent grpc address (loopback only)")
 	rootCmd.PersistentFlags().StringVarP(&user, "user", "u", "none", "anywhere user")
-	rootCmd.PersistentFlags().StringVarP(&password, "pass", "", "none", "anywhere password")
+	rootCmd.PersistentFlags().StringVarP(&password, "pass", "", "none", "anywhere password (or set ANYWHERE_AGENT_PASSWORD)")
 	rootCmd.PersistentFlags().StringVar(&certFile, "cert", "credential/client.crt", "cert file")
 	rootCmd.PersistentFlags().StringVar(&keyFile, "key", "credential/client.key", "key file")
 	rootCmd.PersistentFlags().StringVar(&caFile, "ca", "credential/ca.crt", "ca file")
@@ -120,16 +128,53 @@ func main() {
 	rootCmd.AddCommand(connCmd)
 	rootCmd.AddCommand(statusCmd)
 	if err := rootCmd.Execute(); err != nil {
-		panic(err)
+		os.Exit(1)
 	}
-
 }
 
-func run(_ *cobra.Command, _ []string) error {
+func startPprofServer(addr string) *http.Server {
+	if addr == "" {
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		log.Infof(log.NewHeader("pprof"), "listening on %s", addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Errorf(log.NewHeader("pprof"), "pprof server error: %v", err)
+		}
+	}()
+	return srv
+}
+
+func resolveAgentPassword(cmd *cobra.Command, flagVal string) string {
+	if cmd != nil && cmd.Flags().Changed("pass") {
+		return flagVal
+	}
+	if envPass := os.Getenv("ANYWHERE_AGENT_PASSWORD"); envPass != "" {
+		return envPass
+	}
+	return flagVal
+}
+
+func run(cmd *cobra.Command, _ []string) error {
 	h := log.NewHeader("agentMain")
-	ctx, cancel := context.WithCancel(context.Background())
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithCancel(sigCtx)
 	defer cancel()
-	a, err := agent.New(zoneName, agentId, serverIp, user, password, serverPort)
+
+	effectivePass := resolveAgentPassword(cmd, password)
+	a, err := agent.New(zoneName, agentId, serverIp, user, effectivePass, serverPort)
 	if err != nil {
 		return err
 	}
@@ -142,19 +187,23 @@ func run(_ *cobra.Command, _ []string) error {
 	}
 	a.Start(ctx)
 
-	go xos.ListenTTINSignalLoop()
-	serverExitChan := xos.ListenKillSignal()
+	pprofSrv := startPprofServer(pprofAddr)
 	rpcExitChan := make(chan error, 1)
 	go handler.StartRpcServer(a, grpcAddress, rpcExitChan)
 
 	select {
 	case err := <-rpcExitChan:
 		h.Errorf("grpc server exited unexpectedly: %v", err)
-	case <-serverExitChan:
+	case <-sigCtx.Done():
 		h.Infof("agent exiting")
 	}
 
 	cancel()
+	if pprofSrv != nil {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = pprofSrv.Shutdown(shutdownCtx)
+		shutdownCancel()
+	}
 	a.Stop()
 	return nil
 }

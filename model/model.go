@@ -31,6 +31,8 @@ type AgentInfoInAgent struct {
 	ServerAddr  string
 	LastAckSend string
 	LastAckRcv  string
+	Status      string
+	MuxSessions int64
 }
 
 type ProxyConfigs struct {

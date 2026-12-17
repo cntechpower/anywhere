@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cntechpower/utils/log"
+	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/olekukonko/tablewriter"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"

@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"sync"
 	"time"
 
-	"github.com/opentracing/opentracing-go/ext"
-
-	"github.com/cntechpower/anywhere/internal/trace"
-	"github.com/cntechpower/utils/log"
-
 	"github.com/cntechpower/anywhere/constants"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 )
 
 var (
@@ -28,7 +24,8 @@ type ConnectionPool interface {
 }
 
 type connectionPool struct {
-	mu sync.Mutex
+	mu   sync.Mutex
+	zone string
 	// pool maps a proxy local address to a buffered channel of ready connections.
 	pool map[string]chan *WrappedConn
 
@@ -43,7 +40,12 @@ type connectionPool struct {
 }
 
 func NewConnectionPool(newConnectionFn func(proxyAddr string)) ConnectionPool {
+	return NewConnectionPoolForZone("", newConnectionFn)
+}
+
+func NewConnectionPoolForZone(zone string, newConnectionFn func(proxyAddr string)) ConnectionPool {
 	p := &connectionPool{
+		zone:                  zone,
 		pool:                  make(map[string]chan *WrappedConn),
 		idleTimeout:           constants.ProxyConnMaxIdleTimeout * time.Second,
 		waitTimeout:           constants.ProxyConnGetRetryMilliseconds * time.Millisecond,
@@ -81,14 +83,13 @@ func (p *connectionPool) isClosed() bool {
 }
 
 func (p *connectionPool) Get(ctx context.Context, proxyAddr string) (c *WrappedConn, err error) {
-	span, ctxNew := trace.New(ctx, "connectionPool.Get")
-	defer span.Finish()
-
 	if p.isClosed() {
+		metrics.PoolRequestsTotal.WithLabelValues(p.zone, "error").Inc()
 		return nil, ErrConnectionPoolClosed
 	}
 	ch, ok := p.channel(proxyAddr)
 	if !ok {
+		metrics.PoolRequestsTotal.WithLabelValues(p.zone, "error").Inc()
 		return nil, ErrConnectionPoolClosed
 	}
 
@@ -97,6 +98,7 @@ func (p *connectionPool) Get(ctx context.Context, proxyAddr string) (c *WrappedC
 	select {
 	case c = <-ch:
 		if c != nil {
+			metrics.PoolRequestsTotal.WithLabelValues(p.zone, "hit").Inc()
 			return c, nil
 		}
 	default:
@@ -106,30 +108,29 @@ func (p *connectionPool) Get(ctx context.Context, proxyAddr string) (c *WrappedC
 		// Ask the agent for a fresh tunnel connection, then wait for it to be
 		// delivered by Put. Ask first so a prefetched connection still wins the
 		// race without wasting a request.
-		_ = trace.Do(ctxNew, fmt.Sprintf("connectionPool.Get.Wait-%d", i), func() error {
-			p.newConnectionFn(proxyAddr)
-			timer := time.NewTimer(p.waitTimeout)
-			defer timer.Stop()
-			select {
-			case c = <-ch:
-				return nil
-			case <-timer.C:
-			case <-ctxNew.Done():
-				err = ctxNew.Err()
-			case <-p.closeCh:
-				err = ErrConnectionPoolClosed
-			}
-			return nil
-		})
+		p.newConnectionFn(proxyAddr)
+		timer := time.NewTimer(p.waitTimeout)
+		select {
+		case c = <-ch:
+			timer.Stop()
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			err = ctx.Err()
+		case <-p.closeCh:
+			timer.Stop()
+			err = ErrConnectionPoolClosed
+		}
 		if err != nil {
+			metrics.PoolRequestsTotal.WithLabelValues(p.zone, "error").Inc()
 			return nil, err
 		}
 		if c != nil {
+			metrics.PoolRequestsTotal.WithLabelValues(p.zone, "miss").Inc()
 			return c, nil
 		}
 	}
-	ext.HTTPStatusCode.Set(span, http.StatusRequestTimeout)
-	ext.Error.Set(span, true)
+	metrics.PoolRequestsTotal.WithLabelValues(p.zone, "timeout").Inc()
 	return nil, fmt.Errorf("timeout while waiting for proxy conn for %s", proxyAddr)
 }
 

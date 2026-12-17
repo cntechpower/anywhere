@@ -2,13 +2,14 @@ package zone
 
 import (
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/cntechpower/utils/log"
-
 	"github.com/cntechpower/anywhere/constants"
+	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
 )
 
@@ -122,6 +123,7 @@ func (p *udpProxy) session(client *net.UDPAddr) *udpSession {
 		p.onAdd(id)
 	}
 	p.cfg.AddConnectCount(1)
+	metrics.TunnelActiveConnections.WithLabelValues(p.cfg.UserName, p.cfg.ZoneName, strconv.Itoa(p.cfg.RemotePort), "udp").Inc()
 	return s
 }
 
@@ -146,12 +148,14 @@ func (p *udpProxy) handleDatagram(data []byte, client *net.UDPAddr) {
 	select {
 	case p.queue <- udpOutbound{session: s, payload: payload, pooled: pooled}:
 		p.cfg.AddNetworkFlow(0, uint64(len(data)))
+		metrics.TunnelBytesTotal.WithLabelValues(p.cfg.UserName, p.cfg.ZoneName, strconv.Itoa(p.cfg.RemotePort), "udp", "out").Add(float64(len(data)))
 	default:
 		if pooled != nil {
 			udpBufPool.Put(pooled)
 		}
 		// UDP is lossy by design; never block the reader.
 		p.cfg.AddConnectRejectedCount(1)
+		metrics.UDPDropsTotal.WithLabelValues(p.cfg.ZoneName, "queue_full").Inc()
 	}
 }
 
@@ -168,6 +172,7 @@ func (p *udpProxy) handleResponse(msg *model.UDPDataMsg) {
 	// 先记账再回写：客户端可能在 WriteToUDP 返回的同一瞬间读到数据并断言统计，
 	// 放在写之后会让测试/调用方看到“已收到响应但流量为 0”的瞬态。
 	p.cfg.AddNetworkFlow(uint64(len(msg.Data)), 0)
+	metrics.TunnelBytesTotal.WithLabelValues(p.cfg.UserName, p.cfg.ZoneName, strconv.Itoa(p.cfg.RemotePort), "udp", "in").Add(float64(len(msg.Data)))
 	if _, err := p.listener.WriteToUDP(msg.Data, s.clientAddr); err != nil {
 		p.h.Errorf("write udp response to %s error: %v", s.clientAddr, err)
 	}
@@ -186,6 +191,7 @@ func (p *udpProxy) writeLoop() {
 			}
 			if err != nil {
 				p.h.Errorf("send udp datagram to agent error: %v", err)
+				metrics.UDPDropsTotal.WithLabelValues(p.cfg.ZoneName, "send_error").Inc()
 				continue
 			}
 			if usedAgent != "" && usedAgent != preferred {
@@ -215,6 +221,9 @@ func (p *udpProxy) cleanupLoop() {
 				expired = append(expired, id)
 			}
 			p.mu.Unlock()
+			if len(expired) > 0 {
+				metrics.TunnelActiveConnections.WithLabelValues(p.cfg.UserName, p.cfg.ZoneName, strconv.Itoa(p.cfg.RemotePort), "udp").Sub(float64(len(expired)))
+			}
 			if p.onDel != nil {
 				for _, id := range expired {
 					p.onDel(id)
@@ -236,10 +245,38 @@ func (p *udpProxy) Close() {
 		}
 		p.byAddr = make(map[string]*udpSession)
 		p.mu.Unlock()
+		if len(ids) > 0 {
+			metrics.TunnelActiveConnections.WithLabelValues(p.cfg.UserName, p.cfg.ZoneName, strconv.Itoa(p.cfg.RemotePort), "udp").Sub(float64(len(ids)))
+		}
 		if p.onDel != nil {
 			for _, id := range ids {
 				p.onDel(id)
 			}
 		}
 	})
+}
+
+func (p *udpProxy) snapshotSessions() []*model.JoinedConnListItem {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.byID) == 0 {
+		return nil
+	}
+	res := make([]*model.JoinedConnListItem, 0, len(p.byID))
+	for _, s := range p.byID {
+		lastActive := time.Unix(0, s.lastActive.Load())
+		res = append(res, &model.JoinedConnListItem{
+			ID:            uint(s.id),
+			CreatedAt:     lastActive,
+			UserName:      p.cfg.UserName,
+			ZoneName:      p.cfg.ZoneName,
+			SrcName:       "udp-client",
+			DstName:       p.cfg.LocalAddr,
+			SrcRemoteAddr: s.clientAddr.String(),
+			SrcLocalAddr:  p.listener.LocalAddr().String(),
+			DstRemoteAddr: s.getAgentID(),
+			DstLocalAddr:  p.cfg.LocalAddr,
+		})
+	}
+	return res
 }

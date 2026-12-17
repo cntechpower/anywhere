@@ -10,14 +10,22 @@ import (
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/runtime/middleware"
 
+	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/server/api/http/api/models"
 	"github.com/cntechpower/anywhere/server/api/http/api/restapi"
 	"github.com/cntechpower/anywhere/server/api/http/api/restapi/operations"
 )
 
 func errorStatusCode(err error) int {
-	if stderrors.Is(err, errForbidden) {
+	switch {
+	case stderrors.Is(err, errForbidden), stderrors.Is(err, model.ErrForbidden):
 		return http.StatusForbidden
+	case stderrors.Is(err, model.ErrConflict):
+		return http.StatusConflict
+	case stderrors.Is(err, model.ErrNotFound):
+		return http.StatusNotFound
+	case stderrors.Is(err, model.ErrInvalidArgument):
+		return http.StatusBadRequest
 	}
 	msg := strings.ToLower(err.Error())
 	switch {

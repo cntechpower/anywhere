@@ -1,9 +1,10 @@
 package whitelist
 
 import (
-	"github.com/cntechpower/anywhere/model"
+	"time"
 
 	"github.com/cntechpower/anywhere/dao"
+	"github.com/cntechpower/anywhere/model"
 )
 
 func AddWhiteListDenyIp(remotePort int, userName, zoneName, localAddr, ip string) (err error) {
@@ -22,4 +23,14 @@ func GetWhiteListDenyRank(limit int) (details []*model.WhiteListDenyRecord, err 
 	details = make([]*model.WhiteListDenyRecord, 0)
 	err = dao.PersistDB().Order("id DESC").Limit(limit).Find(&details).Error
 	return
+}
+
+// CleanupOldDenyRecords removes whitelist deny records older than retention.
+func CleanupOldDenyRecords(retention time.Duration) (int64, error) {
+	if retention <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().Add(-retention)
+	res := dao.PersistDB().Unscoped().Where("created_at < ?", cutoff).Delete(&model.WhiteListDenyRecord{})
+	return res.RowsAffected, res.Error
 }

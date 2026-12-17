@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cntechpower/anywhere/conn"
-	"github.com/cntechpower/anywhere/internal/trace"
 	"github.com/cntechpower/anywhere/model"
 )
 
@@ -42,13 +41,9 @@ func NewJoinedConnList(userName, zoneName string) *JoinedConnList {
 	}
 }
 
-func (l *JoinedConnList) Add(ctx context.Context, src, dst *conn.WrappedConn) uint {
+func (l *JoinedConnList) Add(_ context.Context, src, dst *conn.WrappedConn) uint {
 	if src == nil || dst == nil {
 		return 0
-	}
-	if ctx != nil {
-		span, _ := trace.New(ctx, "JoinedConnList.Add")
-		defer span.Finish()
 	}
 
 	item := &model.JoinedConnListItem{
