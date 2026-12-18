@@ -83,15 +83,21 @@ func Load() (*model.SystemConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalize(gc)
+	if err := normalize(gc); err != nil {
+		return nil, err
+	}
 	return gc, nil
 }
 
 // normalize fills in values that can be derived at runtime and warns about
 // insecure configuration.
-func normalize(c *model.SystemConfig) {
+func normalize(c *model.SystemConfig) error {
 	if c.UiConfig.JwtSecret == "" {
-		c.UiConfig.JwtSecret = randomSecret()
+		secret, err := randomSecret()
+		if err != nil {
+			return err
+		}
+		c.UiConfig.JwtSecret = secret
 		log.Warnf(log.NewHeader("conf"), "ui_config.jwt_secret is empty, generated an ephemeral one; "+
 			"UI sessions will be invalidated on restart. Add jwt_secret to anywhered.json for stable sessions.")
 	}
@@ -103,14 +109,15 @@ func normalize(c *model.SystemConfig) {
 			log.Warnf(log.NewHeader("conf"), "user %q still uses the default password, change it before exposing the server", u.UserName)
 		}
 	}
+	return nil
 }
 
-func randomSecret() string {
+func randomSecret() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		panic("cannot generate jwt secret: " + err.Error())
+		return "", fmt.Errorf("generate jwt secret: %w", err)
 	}
-	return base64.RawURLEncoding.EncodeToString(b)
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // JwtSecret returns the key used to sign UI session tokens.
@@ -287,7 +294,11 @@ func WriteSystemConfigFile(config *model.SystemConfig) error {
 func WriteInitConfigFile() error {
 	cfg := *initConfig
 	ui := *initConfig.UiConfig
-	ui.JwtSecret = randomSecret()
+	secret, err := randomSecret()
+	if err != nil {
+		return err
+	}
+	ui.JwtSecret = secret
 	cfg.UiConfig = &ui
 
 	password, err := randomPassword()

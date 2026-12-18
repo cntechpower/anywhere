@@ -18,6 +18,7 @@ import (
 	"github.com/olekukonko/tablewriter"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 func StartRpcServer(agent *agent.Agent, addr string, errChan chan error) {
@@ -45,7 +46,7 @@ func StartRpcServer(agent *agent.Agent, addr string, errChan chan error) {
 }
 
 func NewClient(addr string) (pb.AnywhereAgentClient, error) {
-	cc, err := grpc.Dial(addr, grpc.WithInsecure())
+	cc, err := grpc.Dial(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, err
 	}

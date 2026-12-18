@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"fmt"
-
 	"github.com/cntechpower/anywhere/server/api/rpc/handler"
 
 	"github.com/spf13/cobra"
@@ -10,17 +8,16 @@ import (
 
 var agentCmd = &cobra.Command{
 	Use:   "agent",
-	Short: "agent admin interface",
-	Long:  `agent admin interface.`,
+	Short: "agent admin interface [deprecated: prefer anywherectl]",
+	Long:  `agent admin interface. Prefer anywherectl for full management capabilities.`,
 }
+
 var agentListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "list agents",
 	Long:  `list anywhere agents.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := handler.ListAgent(); err != nil {
-			fmt.Printf("error query agent list: %+v\n", err)
-		}
+	RunE: func(_ *cobra.Command, _ []string) error {
+		return handler.ListAgent()
 	},
 }
 

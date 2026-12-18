@@ -252,6 +252,21 @@ paths:
           schema:
             $ref: '#/definitions/GenericErrors'
 
+  /api/v1/whoami:
+    get:
+      summary: inspect current authenticated principal
+      produces:
+        - application/json
+      responses:
+        200:
+          description: authenticated principal info
+          schema:
+            $ref: '#/definitions/WhoAmIResponse'
+        default:
+          description: generic errors
+          schema:
+            $ref: '#/definitions/GenericErrors'
+
 definitions:
   GenericErrors:
     description: Error Template
@@ -410,3 +425,16 @@ definitions:
       ctime:
         description: "ctime"
         type: integer
+
+  WhoAmIResponse:
+    type: object
+    description: current authenticated principal
+    properties:
+      user_name:
+        type: string
+      is_admin:
+        type: boolean
+      read_only:
+        type: boolean
+      auth_type:
+        type: string
