@@ -111,13 +111,13 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 
 ## Frontend
 
-- Toolchain: Vite 8 + React 17 + TypeScript 5 + Ant Design 4; Vitest 5. Entry: `src/main.tsx`,
+- Toolchain: Vite 8 + React 18 + React Router 6 + TypeScript 5 + Ant Design 5; Vitest 5. Entry: `src/main.tsx`,
   config: `vite.config.ts` (output `build/`), tests: Vitest + jsdom.
 - Design system: `design-system/anywhere/MASTER.md` (dark operations console, Fira Sans/Code,
   green accent, glass panels). Keep new pages consistent with it.
-- Tokens and shell styles: `front-end/src/theme.css`; Ant Design 4 dark overrides:
-  `front-end/src/antd-dark.css`. Import order in `src/main.tsx` matters:
-  `antd.css` -> `index.css` -> `theme.css` -> `antd-dark.css`.
+- Tokens and shell styles: `front-end/src/theme.css`; Ant Design 5 dark overrides:
+  `front-end/src/antd-dark.css` (paired with `theme.darkAlgorithm` in `ConfigProvider`). Import order in `src/main.tsx` matters:
+  `index.css` -> `theme.css` -> `antd-dark.css`.
 - Shared components live in `front-end/src/components` (App shell, PageHeader, StatCard,
   StatusBadge, BarList, states, WhiteListFields); API types in `src/types.ts`.
 - Data loading: `src/hooks/useApi.ts` (polling + abort + stale data). HTTP: `src/api/client.ts`

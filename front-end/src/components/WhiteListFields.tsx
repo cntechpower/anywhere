@@ -24,11 +24,12 @@ export default function WhiteListFields<T extends WhiteListForm>({
   const addLocalIp = async () => {
     setLoading(true);
     try {
+      const f = form as unknown as FormInstance<WhiteListForm>;
       const ip = await apiGet<string>(apis.getLocalIpAPI);
-      const current = (form.getFieldValue("white_list_ips") ?? "").trim();
+      const current = (f.getFieldValue("white_list_ips") ?? "").trim();
       const cleaned = current.replace(/,\s*$/, "");
       const next = cleaned ? `${cleaned},${ip}/32` : `${ip}/32`;
-      form.setFieldValue("white_list_ips", next);
+      f.setFieldValue("white_list_ips", next);
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
