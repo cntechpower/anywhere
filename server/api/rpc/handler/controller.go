@@ -16,6 +16,7 @@ import (
 	"github.com/olekukonko/tablewriter"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 
 	pb "github.com/cntechpower/anywhere/server/api/rpc/definitions"
 	"github.com/cntechpower/anywhere/server/conf"
@@ -93,7 +94,7 @@ func NewClient(silenceOutput bool) (pb.AnywhereServerClient, error) {
 	}
 
 	if conf.Conf.UiConfig.GrpcInsecure {
-		opts = append(opts, grpc.WithInsecure())
+		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	} else {
 		serverName := os.Getenv("ANYWHERE_TLS_SERVER_NAME")
 		if serverName == "" {

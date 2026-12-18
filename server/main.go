@@ -122,7 +122,9 @@ func run(_ *cobra.Command, _ []string) error {
 		_ = os.Setenv("ANYWHERE_DB_DSN", dbPath)
 	}
 
-	dao.Init(model.GetPersistModels())
+	if err := dao.InitE(model.GetPersistModels()); err != nil {
+		return err
+	}
 	defer dao.Close()
 
 	if err := conf.Init(); err != nil {

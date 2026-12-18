@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 
 	"gorm.io/driver/sqlite"
@@ -19,18 +20,29 @@ var (
 )
 
 // Init opens the persistent SQLite database and runs migrations.
+// Kept for compatibility with existing callers/tests; new code should use InitE.
+func Init(persistModels []interface{}) {
+	if err := InitE(persistModels); err != nil {
+		panic(err.Error())
+	}
+}
+
+// InitE opens the persistent SQLite database and runs migrations without panicking.
 //
 // SQLite has a single writer; MaxOpenConns(1) serializes access and, together
 // with WAL + busy_timeout, avoids "database is locked" errors under load.
-func Init(persistModels []interface{}) {
+func InitE(persistModels []interface{}) error {
 	header = log.NewHeader("db")
-	initGorm(persistModels)
+	if err := initGorm(persistModels); err != nil {
+		return err
+	}
 	header.Infof("GORM init finish")
+	return nil
 }
 
-func initGorm(persistModels []interface{}) {
+func initGorm(persistModels []interface{}) error {
 	if len(persistModels) == 0 {
-		return
+		return nil
 	}
 	var err error
 	dsn := os.Getenv("ANYWHERE_DB_DSN")
@@ -41,16 +53,17 @@ func initGorm(persistModels []interface{}) {
 		Logger: logger.Default.LogMode(logger.Warn),
 	})
 	if err != nil {
-		panic("failed to connect database: " + err.Error())
+		return fmt.Errorf("connect database: %w", err)
 	}
 	sqlDB, err = persistDB.DB()
 	if err != nil {
-		panic("failed to get sql.DB: " + err.Error())
+		return fmt.Errorf("get sql.DB: %w", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
 	if err := persistDB.AutoMigrate(persistModels...); err != nil {
-		panic("failed to migrate database: " + err.Error())
+		return fmt.Errorf("migrate database: %w", err)
 	}
+	return nil
 }
 
 func Close() {
