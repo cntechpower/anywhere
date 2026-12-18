@@ -22,7 +22,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
-  exact?: boolean;
+  end?: boolean;
 }
 
 interface NavSection {
@@ -38,7 +38,7 @@ const NAV_SECTIONS: NavSection[] = [
         to: "/home",
         label: "概览",
         icon: <DashboardOutlined />,
-        exact: true,
+        end: true,
       },
     ],
   },
@@ -178,9 +178,10 @@ export default function App({ children }: AppProps) {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  exact={item.exact}
-                  className="nav-link"
-                  activeClassName="active"
+                  end={item.end}
+                  className={({ isActive }) =>
+                    isActive ? "nav-link active" : "nav-link"
+                  }
                 >
                   {item.icon}
                   <span>{item.label}</span>

@@ -30,21 +30,13 @@
 - `deploy/deploy.sh` 已升级为 `systemd` Unit 托管（新增 `deploy/anywhered.service`）、`/readyz` 就绪探活与失败自动回滚；`deploy/k8s.yaml` 已补充 `anywhered` `/healthz` 与 `/readyz` 探针模板。
 - `README.md` 与 `CLAUDE.md` 已同步更新 `anywherectl`、Ed25519 `api_keys`、`yamux` 多路复用、Prometheus 指标、`log/slog` 及 `SIGHUP` 热重载说明。
 
----
+### 6. 控制台可视化与测试盲区补齐（P2-2）
+- Web Console 已新增白名单拦截审计页（`/stats/denys`），并在活跃连接页（`/stats/conns`）区分 `TCP` / `UDP` 协议标签。
+- 补齐 `dao/config`、`agent/handler`、`server/api/rpc/handler` 单元测试（修复了 `dao/config.IsExist` 缺失 `.Model` 的问题）与前端 Vitest 测试。
 
-## 下一步计划（P2：工程化与长期演进）
-
-### 优先级 1：本地容器 E2E 回归（不接入 GitHub Actions）
-- 发版前在本地运行 `make docker_test`（Apple Silicon 主机使用 `GO_PLATFORM=linux/arm64 make docker_test`）完成端到端验证。
-
-### 优先级 2：控制台可视化与测试盲区补齐
-1. **前端审计与 UDP 可视化**：在 Web Console 接入 `GET /api/v1/whitelist/denys`（白名单拦截记录展示）以及活跃 UDP 会话标识。
-2. **补齐后端与前端单测**：为 `dao/config`、`agent/handler`、`server/api/rpc/handler` 补充单元测试，扩展前端关键交互测试。
-
-### 优先级 3：架构债务清理与前端现代化
-1. **管理面收敛与依赖升级**：逐步将残缺的 `server/cmd` 本地 gRPC 子命令收敛至 `anywherectl`，升级 `google.golang.org/grpc`（当前为 `v1.34.0`），并同步 `anywhere.yml` OpenAPI 契约（纳入 `/api/v1/whoami` 等新增端点）。
-2. **去除全局单例**：将 `dao.PersistDB()` 与 `conf.Conf` 改为显式依赖注入（消除包级初始化 `panic`）。
-3. **前端技术栈升级**：规划将 `front-end` 从 React 17 + React Router v5 + Ant Design v4 升级至 React 18 + Ant Design v5。
+### 7. 架构债务清理与前端现代化（P2-3）
+- 升级 `google.golang.org/grpc` 至 `v1.67.1`（移除 `grpc.WithInsecure()`），`server/cmd` 改为错误退出码并标注推荐迁移至 `anywherectl`，同步 `anywhere.yml` OpenAPI 契约，消除 `dao.InitE` / `conf.randomSecret` 初始化 `panic`。
+- 前端升级至 React 18 + React Router 6 + Ant Design 5（暗黑主题算法）。
 
 ---
 

@@ -1,9 +1,8 @@
 import React from "react";
-import ReactDOM from "react-dom";
-import { BrowserRouter, Redirect, Route, Switch } from "react-router-dom";
-import { ConfigProvider } from "antd";
-import zhCN from "antd/es/locale/zh_CN";
-import "antd/dist/antd.css";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ConfigProvider, theme } from "antd";
+import zhCN from "antd/locale/zh_CN";
 import "./index.css";
 import "./theme.css";
 import "./antd-dark.css";
@@ -17,29 +16,45 @@ import StatsDenysList from "./pages/stats/denys";
 import UserLogin from "./pages/user/login";
 import NotFound from "./pages/NotFound";
 
-ReactDOM.render(
-  <React.StrictMode>
-    <ConfigProvider locale={zhCN}>
-      <BrowserRouter>
-        <Switch>
-          <Route path="/user/login" component={UserLogin} />
-          <Route path="/">
-            <App>
-              <Switch>
-                <Route exact path="/" render={() => <Redirect to="/home" />} />
-                <Route path="/home" component={Home} />
-                <Route path="/configs/add" component={ProxyConfigAdd} />
-                <Route path="/configs/list" component={ProxyConfigList} />
-                <Route path="/stats/conns" component={StatsConnsList} />
-                <Route path="/stats/agents" component={StatsAgentsList} />
-                <Route path="/stats/denys" component={StatsDenysList} />
-                <Route component={NotFound} />
-              </Switch>
-            </App>
-          </Route>
-        </Switch>
-      </BrowserRouter>
-    </ConfigProvider>
-  </React.StrictMode>,
-  document.getElementById("root")
-);
+const rootEl = document.getElementById("root");
+if (rootEl) {
+  createRoot(rootEl).render(
+    <React.StrictMode>
+      <ConfigProvider
+        locale={zhCN}
+        theme={{
+          algorithm: theme.darkAlgorithm,
+          token: {
+            colorPrimary: "#22c55e",
+            colorBgContainer: "#151922",
+            colorBgElevated: "#1b202c",
+            borderRadius: 8,
+          },
+        }}
+      >
+        <BrowserRouter>
+          <Routes>
+            <Route path="/user/login" element={<UserLogin />} />
+            <Route
+              path="/*"
+              element={
+                <App>
+                  <Routes>
+                    <Route path="/" element={<Navigate to="/home" replace />} />
+                    <Route path="/home" element={<Home />} />
+                    <Route path="/configs/add" element={<ProxyConfigAdd />} />
+                    <Route path="/configs/list" element={<ProxyConfigList />} />
+                    <Route path="/stats/conns" element={<StatsConnsList />} />
+                    <Route path="/stats/agents" element={<StatsAgentsList />} />
+                    <Route path="/stats/denys" element={<StatsDenysList />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Routes>
+                </App>
+              }
+            />
+          </Routes>
+        </BrowserRouter>
+      </ConfigProvider>
+    </React.StrictMode>
+  );
+}
