@@ -13,6 +13,7 @@ import ProxyConfigList from "./pages/configs/list";
 import ProxyConfigAdd from "./pages/configs/add";
 import StatsConnsList from "./pages/stats/connection";
 import StatsAgentsList from "./pages/stats/agent";
+import StatsDenysList from "./pages/stats/denys";
 import UserLogin from "./pages/user/login";
 import NotFound from "./pages/NotFound";
 
@@ -31,6 +32,7 @@ ReactDOM.render(
                 <Route path="/configs/list" component={ProxyConfigList} />
                 <Route path="/stats/conns" component={StatsConnsList} />
                 <Route path="/stats/agents" component={StatsAgentsList} />
+                <Route path="/stats/denys" component={StatsDenysList} />
                 <Route component={NotFound} />
               </Switch>
             </App>

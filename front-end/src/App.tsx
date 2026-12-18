@@ -11,6 +11,7 @@ import {
   LogoutOutlined,
   MenuOutlined,
   PlusCircleOutlined,
+  SafetyOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import Brand from "./components/Brand";
@@ -53,6 +54,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { to: "/stats/agents", label: "节点", icon: <ClusterOutlined /> },
       { to: "/stats/conns", label: "连接", icon: <LinkOutlined /> },
+      { to: "/stats/denys", label: "拦截", icon: <SafetyOutlined /> },
     ],
   },
 ];
@@ -72,6 +74,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Agent 心跳、可用区分布与健康状态",
   },
   "/stats/conns": { title: "连接", subtitle: "当前活跃的隧道与客户端会话" },
+  "/stats/denys": { title: "拦截", subtitle: "白名单拦截审计记录" },
 };
 
 function currentUser(): string {

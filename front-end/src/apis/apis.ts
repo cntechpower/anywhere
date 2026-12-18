@@ -15,6 +15,7 @@ export const apis = {
   // stats api
   statsGetConnectionListApi: `${prefix}/api/v1/connection/list`,
   statsKillConnectionApi: `${prefix}/api/v1/connection/kill`,
+  statsWhiteListDenysApi: `${prefix}/api/v1/whitelist/denys`,
 };
 
 export default apis;

@@ -21,5 +21,6 @@ test("renders the console navigation", () => {
 
   expect(screen.getByText("配置列表")).toBeInTheDocument();
   expect(screen.getByText("新增配置")).toBeInTheDocument();
+  expect(screen.getByText("拦截")).toBeInTheDocument();
   expect(screen.getAllByText("概览").length).toBeGreaterThan(0);
 });
