@@ -55,14 +55,11 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 
 ### Connection model
 
-1. Agent dials the server over mTLS and sends `PkgControlConnRegister` (username/password).
+1. Agent dials the server over mTLS and sends `PkgControlConnRegister` (username/password), then opens `--mux-conns` (default 2) multiplexed mTLS transport connections (`PkgMuxRegister` + `yamux`, 4MiB stream window).
 2. The server registers the agent in a zone and replies to heartbeats every second.
-3. When a client connects to a proxy port, the server asks a healthy agent for a tunnel
-   (`AskProxyConn`). The request carries a **single use token**.
-4. The agent dials the local service and opens a second TLS connection to the server with
-   `PkgTunnelBegin` + the token. The server validates the token, then puts the connection into the
-   per-`localAddr` pool (`conn/pool.go`).
-5. Client and agent connections are bridged with `conn.JoinConnWithIdleTimeout`.
+3. For TCP proxies, the server prefers opening a `yamux` stream on a healthy agent (`OpenTCPStream`), falling back to the legacy per-connection `AskProxyConn` + `connectionPool` (`conn/pool.go`) when no mux session is available.
+4. Client and agent connections are bridged with `conn.JoinConnWithIdleTimeout` (`CloseWrite` half-close + pooled 128KiB buffers).
+5. `Server.Start` restores persisted zones from SQLite immediately so offline zone proxy configs remain visible and removable before agents reconnect.
 
 ### Server data structures
 
@@ -81,8 +78,7 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - Framing lives in `conn/conn.go` (`writeFrame`/`readFrame`), with a 16MiB max frame and full
   `io.ReadFull` semantics. Never reintroduce a per-call `bufio.Reader` or rely on `Buffered()`.
 - Message types are in `model/package.go`; a data connection without a valid token must be rejected.
-- UDP uses `PkgUDPData` (server -> agent) and `PkgUDPDataResp` (agent -> server) with a `SessionID`
-  that maps back to the client endpoint.
+- UDP uses a dedicated binary `yamux` stream (`WriteBinaryUDP`/`ReadBinaryUDP` in `conn/mux.go`, 64KiB buffered reader) when mux is active, falling back to `PkgUDPData`/`PkgUDPDataResp` control frames. Server `sync.Map` routes responses in O(1) by `SessionID`.
 
 ### Auth and TLS
 
@@ -93,8 +89,8 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - Server TLS requires client certificates. Clients verify the server certificate; the server name
   must match a SAN (`--tls-server-name`, default `anywhere.local`). `--tls-insecure` is a migration
   escape hatch only.
-- `internal/trace` wraps opentracing so tracing is a no-op when `TRACE_ADDR` is unset (the upstream
-  `utils/tracing.New` panics without `Init`).
+- REST API authentication supports session cookies, static Bearer `api_tokens`, and Ed25519 asymmetric request signing (`api_keys` + `pkg/authsig` with nonce/timestamp replay protection). `GET /api/v1/whoami` inspects the active principal.
+- `internal/log` wraps Go stdlib `log/slog` (`--log-level`, `--log-format text|json`); `internal/metrics` exports Prometheus metrics at `/metrics` (authenticated) alongside unauthenticated `/healthz` and `/readyz` probes and optional `--pprof-addr`.
 
 ## Configuration
 
@@ -107,9 +103,11 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - `ssl_config` (agent facing) and `http_ssl_config` (web UI) point at certificate files.
 - `user_config.users[]`: `user_name`, `user_password` **or** `user_password_hash`, `otp_enable`,
   `otp_code`.
+- Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`. Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
 - Agent flags: `--server-ip/-s`, `--server-port/-p`, `--zone-name/-z`, `--agent-id/-i`,
-  `--user/-u`, `--pass`, `--cert`, `--key`, `--ca`, `--tls-server-name`, `--tls-insecure`,
-  `--grpc-address`.
+  `--user/-u`, `--pass` (or `ANYWHERE_AGENT_PASSWORD` env), `--cert`, `--key`, `--ca`, `--tls-server-name`, `--tls-insecure`,
+  `--grpc-address`, `--mux-conns`, `--log-level`, `--log-format`, `--pprof-addr`. Agent re-resolves server DNS on every reconnect.
+- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, and `diagnose`).
 
 ## Frontend
 

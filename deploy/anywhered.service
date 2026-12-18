@@ -1,0 +1,16 @@
+[Unit]
+Description=Anywhere Reverse Tunnel Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/local/anywhere
+ExecStart=/usr/local/anywhere/bin/anywhered start --config /usr/local/anywhere/anywhered.json --data-dir /usr/local/anywhere --static-dir /usr/local/anywhere/static
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=3s
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
