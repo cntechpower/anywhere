@@ -17,7 +17,7 @@ Private keys stay local and never cross the wire; every request is signed with t
 # 1. Generate a keypair locally (saves 0600 private key and prints server config snippet)
 anywherectl auth keygen --id ai-agent --user admin --read-only
 
-# 2. Add the printed entry under user_config.api_keys in anywhered.json and restart anywhered:
+# 2. Add the printed entry under user_config.api_keys in anywhered.json and hot-reload with `kill -HUP <pid>` (or restart anywhered):
 # "api_keys": [
 #   {
 #     "id": "ai-agent",

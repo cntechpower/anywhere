@@ -1,0 +1,140 @@
+{
+  "title": "Anywhere Reverse Tunnel",
+  "uid": "anywhere-overview",
+  "tags": ["anywhere", "tunnel", "prometheus"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Active Tunnel Connections (TCP / UDP)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (zone, protocol) (anywhere_tunnel_active_connections)",
+          "legendFormat": "{{zone}} ({{protocol}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Tunnel Throughput (Bytes/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (zone, protocol, direction) (rate(anywhere_tunnel_bytes_total[1m]))",
+          "legendFormat": "{{zone}} {{protocol}} {{direction}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Bps" }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Active yamux Sessions by Agent",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "anywhere_agent_mux_sessions",
+          "legendFormat": "{{zone}}/{{agent_id}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Tunnel Setup Latency (p95)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, zone, mode) (rate(anywhere_tunnel_setup_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{zone}} ({{mode}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Agent Heartbeat RTT (p95)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, zone, agent_id) (rate(anywhere_agent_heartbeat_rtt_seconds_bucket[5m])))",
+          "legendFormat": "{{zone}}/{{agent_id}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "UDP Drops & Whitelist Denys (ops/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (zone, reason) (rate(anywhere_udp_drops_total[5m]))",
+          "legendFormat": "udp drop: {{zone}} ({{reason}})"
+        },
+        {
+          "expr": "sum by (zone, port, protocol) (rate(anywhere_whitelist_denys_total[5m]))",
+          "legendFormat": "deny: {{zone}}:{{port}} ({{protocol}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Pool Requests & Agent Reconnects (rate)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (zone, result) (rate(anywhere_pool_requests_total[5m]))",
+          "legendFormat": "pool {{zone}} ({{result}})"
+        },
+        {
+          "expr": "sum by (zone, agent_id) (rate(anywhere_agent_reconnects_total[5m]))",
+          "legendFormat": "reconnect {{zone}}/{{agent_id}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Management Console HTTP Requests (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "targets": [
+        {
+          "expr": "sum by (path, status) (rate(anywhere_http_requests_total[5m]))",
+          "legendFormat": "{{path}} [{{status}}]"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Management Console HTTP Latency (p95)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, path) (rate(anywhere_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{path}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    }
+  ]
+}

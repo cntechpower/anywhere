@@ -12,7 +12,10 @@ vi.mock("./apis/apis", () => ({
 
 test("renders the console navigation", () => {
   render(
-    <MemoryRouter initialEntries={["/home"]}>
+    <MemoryRouter
+      initialEntries={["/home"]}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
       <App>
         <div>content</div>
       </App>

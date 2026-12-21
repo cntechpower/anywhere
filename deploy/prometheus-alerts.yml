@@ -1,0 +1,68 @@
+groups:
+  - name: anywhere.rules
+    rules:
+      - alert: AnywhereAgentNoMuxSessions
+        expr: anywhere_agent_mux_sessions == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent {{ $labels.agent_id }} has no active yamux sessions"
+          description: "Agent {{ $labels.agent_id }} in zone {{ $labels.zone }} (user {{ $labels.user }}) has had 0 active yamux sessions for 2 minutes; traffic will fall back to legacy pooled connections."
+
+      - alert: AnywhereAgentReconnectStorm
+        expr: increase(anywhere_agent_reconnects_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent {{ $labels.agent_id }} is reconnecting frequently"
+          description: "Agent {{ $labels.agent_id }} in zone {{ $labels.zone }} reconnected more than 5 times in the last 5 minutes."
+
+      - alert: AnywhereHighHeartbeatRTT
+        expr: histogram_quantile(0.95, sum(rate(anywhere_agent_heartbeat_rtt_seconds_bucket[5m])) by (le, zone, agent_id)) > 0.25
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High heartbeat RTT on agent {{ $labels.agent_id }}"
+          description: "p95 heartbeat RTT in zone {{ $labels.zone }} for agent {{ $labels.agent_id }} exceeded 250ms for 3 minutes."
+
+      - alert: AnywhereUDPPacketDrops
+        expr: rate(anywhere_udp_drops_total[5m]) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UDP packet drops detected in zone {{ $labels.zone }}"
+          description: "Zone {{ $labels.zone }} is dropping UDP datagrams ({{ $labels.reason }}) at >1 pkt/s."
+
+      - alert: AnywherePoolTimeouts
+        expr: increase(anywhere_pool_requests_total{result="timeout"}[5m]) > 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tunnel connection pool timeouts in zone {{ $labels.zone }}"
+          description: "Legacy connection pool timed out more than 3 times in 5 minutes in zone {{ $labels.zone }}."
+
+      - alert: AnywhereWhitelistDenySpike
+        expr: rate(anywhere_whitelist_denys_total[5m]) > 5
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "High IP whitelist reject rate on port {{ $labels.port }}"
+          description: "Port {{ $labels.port }} ({{ $labels.protocol }}) in zone {{ $labels.zone }} rejected >5 requests/s."
+
+      - alert: AnywhereConsoleHTTP5xx
+        expr: |
+          sum(rate(anywhere_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(anywhere_http_requests_total[5m])), 0.001) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Anywhere management console HTTP 5xx rate > 5%"
+          description: "More than 5% of management HTTP requests are returning 5xx errors."
