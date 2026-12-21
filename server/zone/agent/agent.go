@@ -135,10 +135,16 @@ func (a *Agent) run(ctx context.Context) {
 		}
 		switch msg.ReqType {
 		case model.PkgReqHeartBeatPing:
-			if _, err := model.ParseHeartBeatPkg(msg.Message); err != nil {
+			hb, err := model.ParseHeartBeatPkg(msg.Message)
+			if err != nil {
 				h.Errorf("agent %s sent a corrupted heartbeat: %v", a.id, err)
 				_ = a.adminConn.Close()
 				return
+			}
+			if hb.LastRTTMicros > 0 {
+				metrics.AgentHeartbeatRTT.WithLabelValues(a.userName, a.zone, a.id).Observe(
+					(time.Duration(hb.LastRTTMicros) * time.Microsecond).Seconds(),
+				)
 			}
 			if err := a.adminConn.Send(model.NewHeartBeatPongMsg(
 				a.adminConn.GetLocalAddr(), a.adminConn.GetRemoteAddr(), a.zone, a.id)); err != nil {

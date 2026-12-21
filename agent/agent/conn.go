@@ -163,7 +163,9 @@ loop:
 			now := time.Now().UnixNano()
 			a.lastAckRcv.Store(now)
 			if sent := a.lastAckSend.Load(); sent > 0 && now >= sent {
-				metrics.AgentHeartbeatRTT.WithLabelValues(a.user, a.zone, a.id).Observe(time.Duration(now - sent).Seconds())
+				rtt := time.Duration(now - sent)
+				a.lastRTTMicros.Store(rtt.Microseconds())
+				metrics.AgentHeartbeatRTT.WithLabelValues(a.user, a.zone, a.id).Observe(rtt.Seconds())
 			}
 		case model.PkgAuthenticationFail:
 			m, _ := model.ParseAuthenticationFailMsg(msg.Message)
@@ -202,8 +204,8 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 				_ = a.adminConn.Close()
 				return
 			}
-			if err := a.adminConn.Send(model.NewHeartBeatPingMsg(
-				a.adminConn.GetLocalAddr(), a.adminConn.GetRemoteAddr(), a.zone, a.id)); err != nil {
+			if err := a.adminConn.Send(model.NewHeartBeatPingMsgWithRTT(
+				a.adminConn.GetLocalAddr(), a.adminConn.GetRemoteAddr(), a.zone, a.id, a.lastRTTMicros.Load())); err != nil {
 				log.Infof(log.NewHeader("agentHeartbeat"), "send heartbeat error: %v", err)
 				// Closing unblocks the reader, which triggers a reconnect.
 				_ = a.adminConn.Close()
