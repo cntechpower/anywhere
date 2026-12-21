@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"sync/atomic"
 
 	"github.com/pquerna/otp/totp"
 
@@ -18,8 +19,25 @@ import (
 	"github.com/cntechpower/anywhere/util"
 )
 
-var Conf *model.SystemConfig
-var configFilePath = constants.SystemConfigFile
+var (
+	Conf           *model.SystemConfig
+	currentConf    atomic.Pointer[model.SystemConfig]
+	configFilePath = constants.SystemConfigFile
+)
+
+// Current returns the active configuration snapshot safely for concurrent readers.
+func Current() *model.SystemConfig {
+	if c := currentConf.Load(); c != nil {
+		return c
+	}
+	return Conf
+}
+
+// SetCurrent atomically updates the active configuration snapshot.
+func SetCurrent(c *model.SystemConfig) {
+	currentConf.Store(c)
+	Conf = c
+}
 
 // SetConfigFile overrides the configuration file path (defaults to anywhered.json).
 func SetConfigFile(path string) {
@@ -73,7 +91,7 @@ func Init() error {
 	if err != nil {
 		return err
 	}
-	Conf = gc
+	SetCurrent(gc)
 	return nil
 }
 
@@ -120,12 +138,22 @@ func randomSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+// JwtSecretE returns the key used to sign UI session tokens without panicking.
+func JwtSecretE() ([]byte, error) {
+	c := Current()
+	if c == nil || c.UiConfig == nil || c.UiConfig.JwtSecret == "" {
+		return nil, fmt.Errorf("jwt secret is not initialized")
+	}
+	return []byte(c.UiConfig.JwtSecret), nil
+}
+
 // JwtSecret returns the key used to sign UI session tokens.
 func JwtSecret() []byte {
-	if Conf == nil || Conf.UiConfig == nil || Conf.UiConfig.JwtSecret == "" {
-		panic("jwt secret is not initialized")
+	secret, err := JwtSecretE()
+	if err != nil {
+		panic(err.Error())
 	}
-	return []byte(Conf.UiConfig.JwtSecret)
+	return secret
 }
 
 // SessionKey derives the cookie store key from the jwt secret so both rotate

@@ -38,8 +38,12 @@
 - 升级 `google.golang.org/grpc` 至 `v1.67.1`（移除 `grpc.WithInsecure()`），`server/cmd` 改为错误退出码并标注推荐迁移至 `anywherectl`，同步 `anywhere.yml` OpenAPI 契约，消除 `dao.InitE` / `conf.randomSecret` 初始化 `panic`。
 - 前端升级至 React 18 + React Router 6 + Ant Design 5（暗黑主题算法）。
 
+### 8. 运维可观测性、安全收口与 P3 架构基础（PR #83–#86）
+- 升级 CodeQL Action 至 `v4`，新增 [grafana-dashboard.json](deploy/grafana-dashboard.json)（12 面板）与 [prometheus-alerts.yml](deploy/prometheus-alerts.yml)（11 条告警），补齐 `anywhere_agent_online`、`anywhere_agent_heartbeat_interval_seconds`、`anywhere_proxy_configs_active`、`anywhere_tunnel_connections_total`、`anywhere_auth_attempts_total`、`anywhere_config_reloads_total` 并修复 `/api/*any` 路径坍缩。
+- 升级 `react-router-dom` 至 `v7`（生产依赖 `npm audit --omit=dev` **0 漏洞**）；实现 TCP 长连接实时字节打点（`conn.JoinConnWithOptions`）与 Agent 心跳 RTT 回报（`anywhere_agent_heartbeat_rtt_seconds`）。
+- 落地可注入 `dao.Store`、`conf.Current()` 原子快照与 `JwtSecretE()`、零重依赖 W3C `traceparent` 追踪包 `internal/tracing`，以及 [docs/ha-control-plane.md](docs/ha-control-plane.md) 高可用控制面参考指南。
+
 ---
 
-## 远期规划（P3：可选扩展）
-- **OpenTelemetry 链路追踪**：如后续需要跨 Server/Agent 分布式追踪，可在 `yamux` 握手头透传 OTLP `traceparent`。
-- **多地域 / 高可用控制面**：支持多 Server 共享外部状态存储或配置同步机制。
+## 状态
+- P0、P1、P2 及 P3 基础能力均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
