@@ -103,16 +103,22 @@ func NewResponseMsg(code int, msg string) *ResponseMsg {
 }
 
 type HeartBeatMsg struct {
-	LocalAddr  string
-	RemoteAddr string
-	SendTime   time.Time
+	LocalAddr     string
+	RemoteAddr    string
+	SendTime      time.Time
+	LastRTTMicros int64 `json:"last_rtt_micros,omitempty"`
 }
 
 func NewHeartBeatPingMsg(localAddr, remoteAddr, group, id string) *RequestMsg {
+	return NewHeartBeatPingMsgWithRTT(localAddr, remoteAddr, group, id, 0)
+}
+
+func NewHeartBeatPingMsgWithRTT(localAddr, remoteAddr, group, id string, lastRTTMicros int64) *RequestMsg {
 	return newRequestMsg(PkgReqHeartBeatPing, group, id, "", &HeartBeatMsg{
-		LocalAddr:  localAddr,
-		RemoteAddr: remoteAddr,
-		SendTime:   time.Now(),
+		LocalAddr:     localAddr,
+		RemoteAddr:    remoteAddr,
+		SendTime:      time.Now(),
+		LastRTTMicros: lastRTTMicros,
 	})
 }
 

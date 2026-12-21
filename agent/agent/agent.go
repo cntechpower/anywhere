@@ -48,6 +48,7 @@ type Agent struct {
 	activeMuxSessions atomic.Int64
 	lastAckSend       atomic.Int64 // unix nano
 	lastAckRcv        atomic.Int64 // unix nano
+	lastRTTMicros     atomic.Int64
 
 	ctx    context.Context
 	cancel context.CancelFunc

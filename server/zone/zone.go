@@ -367,10 +367,17 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 	defer metrics.TunnelActiveConnections.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Dec()
 
 	idx := z.joinedConns.Add(ctx, conn.NewWrappedConn(p.LocalAddr, c), dst)
-	localToRemote, remoteToLocal := conn.JoinConnWithIdleTimeout(dst.GetConn(), c, z.idleTimeout)
-	p.AddNetworkFlow(remoteToLocal, localToRemote)
-	metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "in").Add(float64(remoteToLocal))
-	metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "out").Add(float64(localToRemote))
+	bytesIn := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "in")
+	bytesOut := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "out")
+	conn.JoinConnWithOptions(dst.GetConn(), c, z.idleTimeout, func(localToRemoteDelta, remoteToLocalDelta uint64) {
+		p.AddNetworkFlow(remoteToLocalDelta, localToRemoteDelta)
+		if remoteToLocalDelta > 0 {
+			bytesIn.Add(float64(remoteToLocalDelta))
+		}
+		if localToRemoteDelta > 0 {
+			bytesOut.Add(float64(localToRemoteDelta))
+		}
+	})
 	p.AddConnectCount(1)
 	if err := z.joinedConns.Remove(idx); err != nil {
 		log.Infof(log.NewHeader("proxy"), "remove joined conn %d: %v", idx, err)
