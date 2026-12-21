@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"sync/atomic"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -13,14 +14,76 @@ import (
 	"github.com/cntechpower/anywhere/internal/log"
 )
 
+// Store wraps an injectable GORM/SQLite database handle so callers and tests
+// can manage database lifecycles explicitly without relying on global state.
+type Store struct {
+	db    *gorm.DB
+	sqlDB *sql.DB
+}
+
+func (s *Store) DB() *gorm.DB {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	if s == nil || s.sqlDB == nil {
+		return nil
+	}
+	return s.sqlDB.PingContext(ctx)
+}
+
+func (s *Store) Close() error {
+	if s == nil || s.sqlDB == nil {
+		return nil
+	}
+	return s.sqlDB.Close()
+}
+
+// OpenStore opens a SQLite store at dsn and runs AutoMigrate for persistModels.
+func OpenStore(dsn string, persistModels []interface{}) (*Store, error) {
+	if dsn == "" {
+		dsn = "proxy.db?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
+	}
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Warn),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect database: %w", err)
+	}
+	sdb, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("get sql.DB: %w", err)
+	}
+	sdb.SetMaxOpenConns(1)
+	if len(persistModels) > 0 {
+		if err := db.AutoMigrate(persistModels...); err != nil {
+			_ = sdb.Close()
+			return nil, fmt.Errorf("migrate database: %w", err)
+		}
+	}
+	return &Store{db: db, sqlDB: sdb}, nil
+}
+
 var (
-	persistDB *gorm.DB
-	sqlDB     *sql.DB
-	header    *log.Header
+	defaultStore atomic.Pointer[Store]
+	header       *log.Header
 )
 
+// SetDefaultStore replaces the package-level default store used by legacy DAO helpers.
+func SetDefaultStore(s *Store) {
+	defaultStore.Store(s)
+}
+
+// DefaultStore returns the active package-level default store, if initialized.
+func DefaultStore() *Store {
+	return defaultStore.Load()
+}
+
 // Init opens the persistent SQLite database and runs migrations.
-// Kept for compatibility with existing callers/tests; new code should use InitE.
+// Kept for compatibility with existing callers/tests; new code should use InitE or OpenStore.
 func Init(persistModels []interface{}) {
 	if err := InitE(persistModels); err != nil {
 		panic(err.Error())
@@ -33,56 +96,29 @@ func Init(persistModels []interface{}) {
 // with WAL + busy_timeout, avoids "database is locked" errors under load.
 func InitE(persistModels []interface{}) error {
 	header = log.NewHeader("db")
-	if err := initGorm(persistModels); err != nil {
+	if len(persistModels) == 0 {
+		return nil
+	}
+	s, err := OpenStore(os.Getenv("ANYWHERE_DB_DSN"), persistModels)
+	if err != nil {
 		return err
 	}
+	defaultStore.Store(s)
 	header.Infof("GORM init finish")
 	return nil
 }
 
-func initGorm(persistModels []interface{}) error {
-	if len(persistModels) == 0 {
-		return nil
-	}
-	var err error
-	dsn := os.Getenv("ANYWHERE_DB_DSN")
-	if dsn == "" {
-		dsn = "proxy.db?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
-	}
-	persistDB, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Warn),
-	})
-	if err != nil {
-		return fmt.Errorf("connect database: %w", err)
-	}
-	sqlDB, err = persistDB.DB()
-	if err != nil {
-		return fmt.Errorf("get sql.DB: %w", err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if err := persistDB.AutoMigrate(persistModels...); err != nil {
-		return fmt.Errorf("migrate database: %w", err)
-	}
-	return nil
-}
-
 func Close() {
-	if sqlDB != nil {
-		_ = sqlDB.Close()
+	if s := defaultStore.Swap(nil); s != nil {
+		_ = s.Close()
 	}
 }
 
 // Ping verifies the underlying SQLite connection is reachable.
 func Ping(ctx context.Context) error {
-	if sqlDB == nil {
-		return nil
-	}
-	return sqlDB.PingContext(ctx)
+	return defaultStore.Load().Ping(ctx)
 }
 
 func PersistDB() *gorm.DB {
-	if persistDB == nil {
-		panic("PersistDB is not init")
-	}
-	return persistDB
+	return defaultStore.Load().DB()
 }

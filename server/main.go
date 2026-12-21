@@ -180,6 +180,7 @@ loop:
 				metrics.ConfigReloadsTotal.WithLabelValues("config", "error").Inc()
 				h.Errorf("SIGHUP config reload failed: %v", loadErr)
 			} else {
+				conf.SetCurrent(newCfg)
 				s.GetUserValidator().Reload(newCfg.User)
 				metrics.ConfigReloadsTotal.WithLabelValues("config", "ok").Inc()
 				h.Infof("reloaded user/token/key configuration from %s", conf.ConfigFile())
