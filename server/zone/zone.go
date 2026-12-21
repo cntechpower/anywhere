@@ -169,6 +169,7 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 		)
 		p.udp = up
 		z.proxyConfigs[key] = p
+		metrics.ProxyConfigsActive.WithLabelValues(cfg.UserName, z.zoneName, model.ListenTypeUDP).Inc()
 		z.wg.Add(1)
 		go z.serveUDP(p)
 		log.Infof(log.NewHeader("AddProxyConfig"), "added udp proxy %d -> %s in zone %s", cfg.RemotePort, cfg.LocalAddr, z.zoneName)
@@ -181,6 +182,7 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 	}
 	p.tcpLn = ln
 	z.proxyConfigs[key] = p
+	metrics.ProxyConfigsActive.WithLabelValues(cfg.UserName, z.zoneName, model.ListenTypeTCP).Inc()
 	z.wg.Add(1)
 	go z.serveTCP(p, ln)
 	log.Infof(log.NewHeader("AddProxyConfig"), "added tcp proxy %d -> %s in zone %s", cfg.RemotePort, cfg.LocalAddr, z.zoneName)
@@ -198,6 +200,11 @@ func (z *Zone) RemoveProxyConfig(remotePort int, localAddr string) error {
 	if !ok {
 		return fmt.Errorf("no such proxy config %s", key)
 	}
+	proto := model.ListenTypeTCP
+	if p.udp != nil {
+		proto = model.ListenTypeUDP
+	}
+	metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
 	p.Close()
 	return nil
 }
@@ -301,6 +308,7 @@ func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener) {
 		case sem <- struct{}{}:
 		default:
 			p.AddConnectRejectedCount(1)
+			metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, strconv.Itoa(p.RemotePort), "tcp", "rejected_limit").Inc()
 			_ = c.Close()
 			continue
 		}
@@ -324,6 +332,7 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 		_ = c.Close()
 		p.AddConnectRejectedCount(1)
 		metrics.WhitelistDenysTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Inc()
+		metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "rejected_whitelist").Inc()
 		if p.shouldRecordDeny(ip) {
 			_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
 		}
@@ -340,17 +349,20 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 		if err != nil {
 			_ = c.Close()
 			p.AddConnectRejectedCount(1)
+			metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "failed_backend").Inc()
 			log.Infof(log.NewHeader("proxy"), "get conn for %s error: %v", p.LocalAddr, err)
 			return
 		}
 		if dst.GetConn() == nil {
 			_ = c.Close()
 			p.AddConnectRejectedCount(1)
+			metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "failed_backend").Inc()
 			return
 		}
 		metrics.TunnelSetupDuration.WithLabelValues(p.ZoneName, "pool").Observe(time.Since(setupStart).Seconds())
 	}
 
+	metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "accepted").Inc()
 	metrics.TunnelActiveConnections.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Inc()
 	defer metrics.TunnelActiveConnections.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp").Dec()
 
@@ -405,6 +417,7 @@ func (z *Zone) serveUDP(p *ProxyConfigStats) {
 			ip := client.IP.String()
 			p.AddConnectRejectedCount(1)
 			metrics.WhitelistDenysTotal.WithLabelValues(p.UserName, p.ZoneName, strconv.Itoa(p.RemotePort), "udp").Inc()
+			metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, strconv.Itoa(p.RemotePort), "udp", "rejected_whitelist").Inc()
 			if p.shouldRecordDeny(ip) {
 				_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
 			}
@@ -565,6 +578,11 @@ func (z *Zone) Shutdown() {
 		}
 		z.proxyConfigMutex.Unlock()
 		for _, p := range configs {
+			proto := model.ListenTypeTCP
+			if p.udp != nil {
+				proto = model.ListenTypeUDP
+			}
+			metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
 			p.flush()
 			p.Close()
 		}

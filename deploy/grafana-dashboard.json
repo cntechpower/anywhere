@@ -4,7 +4,7 @@
   "tags": ["anywhere", "tunnel", "prometheus"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
   "time": {
     "from": "now-1h",
@@ -40,12 +40,16 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Active yamux Sessions by Agent",
+      "title": "Online Agents & Active yamux Sessions",
       "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
       "targets": [
         {
+          "expr": "sum by (zone) (anywhere_agent_online)",
+          "legendFormat": "online {{zone}}"
+        },
+        {
           "expr": "anywhere_agent_mux_sessions",
-          "legendFormat": "{{zone}}/{{agent_id}}"
+          "legendFormat": "mux {{zone}}/{{agent_id}}"
         }
       ],
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
@@ -66,11 +70,11 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Agent Heartbeat RTT (p95)",
+      "title": "Server-Observed Heartbeat Interval (p95)",
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, zone, agent_id) (rate(anywhere_agent_heartbeat_rtt_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, zone, agent_id) (rate(anywhere_agent_heartbeat_interval_seconds_bucket[5m])))",
           "legendFormat": "{{zone}}/{{agent_id}}"
         }
       ],
@@ -79,8 +83,21 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "UDP Drops & Whitelist Denys (ops/s)",
+      "title": "Tunnel Connection Outcomes (ops/s)",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (zone, protocol, result) (rate(anywhere_tunnel_connections_total[5m]))",
+          "legendFormat": "{{zone}} {{protocol}} ({{result}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "UDP Drops & Whitelist Denys (ops/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
       "targets": [
         {
           "expr": "sum by (zone, reason) (rate(anywhere_udp_drops_total[5m]))",
@@ -94,10 +111,10 @@
       "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "timeseries",
       "title": "Pool Requests & Agent Reconnects (rate)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
       "targets": [
         {
           "expr": "sum by (zone, result) (rate(anywhere_pool_requests_total[5m]))",
@@ -111,10 +128,27 @@
       "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
     },
     {
-      "id": 8,
+      "id": 9,
+      "type": "timeseries",
+      "title": "Active Proxy Rules & SIGHUP Reloads",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "targets": [
+        {
+          "expr": "sum by (zone, protocol) (anywhere_proxy_configs_active)",
+          "legendFormat": "rules {{zone}} ({{protocol}})"
+        },
+        {
+          "expr": "sum by (target, result) (increase(anywhere_config_reloads_total[15m]))",
+          "legendFormat": "reload {{target}} ({{result}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 10,
       "type": "timeseries",
       "title": "Management Console HTTP Requests (req/s)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 32 },
       "targets": [
         {
           "expr": "sum by (path, status) (rate(anywhere_http_requests_total[5m]))",
@@ -124,10 +158,10 @@
       "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
     },
     {
-      "id": 9,
+      "id": 11,
       "type": "timeseries",
       "title": "Management Console HTTP Latency (p95)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 32 },
       "targets": [
         {
           "expr": "histogram_quantile(0.95, sum by (le, path) (rate(anywhere_http_request_duration_seconds_bucket[5m])))",
@@ -135,6 +169,19 @@
         }
       ],
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Authentication Attempts (ops/s)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 32 },
+      "targets": [
+        {
+          "expr": "sum by (method, result) (rate(anywhere_auth_attempts_total[5m]))",
+          "legendFormat": "{{method}} ({{result}})"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
     }
   ]
 }

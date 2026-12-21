@@ -16,6 +16,7 @@ import (
 	"github.com/cntechpower/anywhere/constants"
 	"github.com/cntechpower/anywhere/dao"
 	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/server/api"
 	"github.com/cntechpower/anywhere/server/cmd"
@@ -176,14 +177,18 @@ loop:
 		case <-sighupCh:
 			newCfg, loadErr := conf.Load()
 			if loadErr != nil {
+				metrics.ConfigReloadsTotal.WithLabelValues("config", "error").Inc()
 				h.Errorf("SIGHUP config reload failed: %v", loadErr)
 			} else {
 				s.GetUserValidator().Reload(newCfg.User)
+				metrics.ConfigReloadsTotal.WithLabelValues("config", "ok").Inc()
 				h.Infof("reloaded user/token/key configuration from %s", conf.ConfigFile())
 			}
 			if tlsErr := reloadTLS(); tlsErr != nil {
+				metrics.ConfigReloadsTotal.WithLabelValues("tls", "error").Inc()
 				h.Errorf("SIGHUP TLS certificate reload failed: %v", tlsErr)
 			} else {
+				metrics.ConfigReloadsTotal.WithLabelValues("tls", "ok").Inc()
 				h.Infof("reloaded server TLS certificate")
 			}
 		case <-sigCtx.Done():

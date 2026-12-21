@@ -87,6 +87,7 @@ func NewAgentInfo(userName, zoneName, agentId string, c net.Conn, onUDPResp func
 		onUDPResp:  onUDPResp,
 	}
 	a.lastAckRcv.Store(time.Now().UnixNano())
+	metrics.AgentOnline.WithLabelValues(a.userName, a.zone, a.id).Set(1)
 	a.setAdminConn(c)
 	return a
 }
@@ -113,6 +114,7 @@ func (a *Agent) setAdminConn(c net.Conn) {
 
 func (a *Agent) ResetAdminConn(c net.Conn) {
 	metrics.AgentReconnectsTotal.WithLabelValues(a.userName, a.zone, a.id).Inc()
+	metrics.AgentOnline.WithLabelValues(a.userName, a.zone, a.id).Set(1)
 	a.setAdminConn(c)
 }
 
@@ -145,6 +147,10 @@ func (a *Agent) run(ctx context.Context) {
 				return
 			}
 			now := time.Now().UnixNano()
+			prev := a.lastAckRcv.Load()
+			if prev > 0 && now >= prev {
+				metrics.AgentHeartbeatInterval.WithLabelValues(a.userName, a.zone, a.id).Observe(time.Duration(now - prev).Seconds())
+			}
 			a.lastAckSend.Store(now)
 			a.lastAckRcv.Store(now)
 		case model.PkgUDPDataResp:
@@ -440,6 +446,7 @@ func (a *Agent) Close() {
 	a.muxSessions = nil
 	a.muxMu.Unlock()
 	metrics.AgentMuxSessions.WithLabelValues(a.userName, a.zone, a.id).Set(0)
+	metrics.AgentOnline.WithLabelValues(a.userName, a.zone, a.id).Set(0)
 	for _, s := range sessions {
 		_ = s.Close()
 	}
