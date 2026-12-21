@@ -105,6 +105,15 @@ export default function AgentList() {
       ),
     },
     {
+      title: "代理规则",
+      dataIndex: "proxyConfigCount",
+      key: "proxyConfigCount",
+      width: 100,
+      render: (value: number | undefined) => (
+        <span className="mono-text">{formatNumber(value ?? 0)}</span>
+      ),
+    },
+    {
       title: "最近心跳",
       dataIndex: "lastAckRcv",
       key: "lastAckRcv",
@@ -137,6 +146,10 @@ export default function AgentList() {
             <div className="detail-row">
               <dt>节点地址</dt>
               <dd>{record.agentAdminAddr || "-"}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>代理规则</dt>
+              <dd>{formatNumber(record.proxyConfigCount ?? 0)}</dd>
             </div>
             <div className="detail-row">
               <dt>最近心跳</dt>
