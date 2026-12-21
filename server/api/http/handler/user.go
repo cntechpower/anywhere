@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/cntechpower/anywhere/internal/log"
+	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/pkg/authsig"
 )
 
@@ -90,6 +91,7 @@ func (a *API) SessionFilter(c *gin.Context) {
 	if keyID := strings.TrimSpace(c.GetHeader(authsig.HeaderKeyID)); keyID != "" {
 		pub, userName, readOnly, ok := a.users.LookupAPIKey(keyID)
 		if !ok {
+			metrics.AuthAttemptsTotal.WithLabelValues("ed25519", "fail").Inc()
 			h.Warnf("unknown api key %q for %s from %s", keyID, path, c.RemoteIP())
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"code": apiUnauthorizedCode,
@@ -111,6 +113,7 @@ func (a *API) SessionFilter(c *gin.Context) {
 			c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		if err := authsig.VerifyRequest(pub, c.Request, body, a.nonces, time.Now()); err != nil {
+			metrics.AuthAttemptsTotal.WithLabelValues("ed25519", "fail").Inc()
 			h.Warnf("ed25519 verify failed for key %q on %s from %s: %v", keyID, path, c.RemoteIP(), err)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"code": apiUnauthorizedCode,
@@ -119,12 +122,14 @@ func (a *API) SessionFilter(c *gin.Context) {
 			return
 		}
 		if readOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+			metrics.AuthAttemptsTotal.WithLabelValues("ed25519", "forbidden").Inc()
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"code": http.StatusForbidden,
 				"data": "api key is read-only",
 			})
 			return
 		}
+		metrics.AuthAttemptsTotal.WithLabelValues("ed25519", "ok").Inc()
 		c.Request = c.Request.WithContext(withAuthMeta(c.Request.Context(), userName, "ed25519", readOnly))
 		c.Next()
 		return
@@ -134,6 +139,7 @@ func (a *API) SessionFilter(c *gin.Context) {
 		rawToken := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 		userName, readOnly, ok := a.users.ValidateAPIToken(rawToken)
 		if !ok {
+			metrics.AuthAttemptsTotal.WithLabelValues("token", "fail").Inc()
 			h.Warnf("invalid bearer token for %s from %s", path, c.RemoteIP())
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"code": apiUnauthorizedCode,
@@ -142,12 +148,14 @@ func (a *API) SessionFilter(c *gin.Context) {
 			return
 		}
 		if readOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+			metrics.AuthAttemptsTotal.WithLabelValues("token", "forbidden").Inc()
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"code": http.StatusForbidden,
 				"data": "api token is read-only",
 			})
 			return
 		}
+		metrics.AuthAttemptsTotal.WithLabelValues("token", "ok").Inc()
 		c.Request = c.Request.WithContext(withAuthMeta(c.Request.Context(), userName, "token", readOnly))
 		c.Next()
 		return
@@ -189,6 +197,7 @@ func (a *API) WhoAmI(c *gin.Context) {
 func (a *API) UserLogin(c *gin.Context) {
 	ip := c.RemoteIP()
 	if !allowLogin(ip) {
+		metrics.AuthAttemptsTotal.WithLabelValues("cookie", "rate_limited").Inc()
 		c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 			"code": http.StatusTooManyRequests,
 			"data": "too many login attempts, please retry later",
@@ -205,11 +214,13 @@ func (a *API) UserLogin(c *gin.Context) {
 	}
 
 	if !a.users.Authenticate(userName, password, otpCode) {
+		metrics.AuthAttemptsTotal.WithLabelValues("cookie", "fail").Inc()
 		recordLoginFailure(ip)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, RespUserPassWrong)
 		return
 	}
 	clearLoginFailures(ip)
+	metrics.AuthAttemptsTotal.WithLabelValues("cookie", "ok").Inc()
 
 	token, err := a.jwt.Generate(userName)
 	if err != nil {

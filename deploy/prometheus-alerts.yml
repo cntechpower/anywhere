@@ -1,8 +1,17 @@
 groups:
   - name: anywhere.rules
     rules:
+      - alert: AnywhereAgentOffline
+        expr: anywhere_agent_online == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Agent {{ $labels.agent_id }} is offline"
+          description: "Agent {{ $labels.agent_id }} in zone {{ $labels.zone }} (user {{ $labels.user }}) has been offline for more than 1 minute."
+
       - alert: AnywhereAgentNoMuxSessions
-        expr: anywhere_agent_mux_sessions == 0
+        expr: anywhere_agent_online == 1 and anywhere_agent_mux_sessions == 0
         for: 2m
         labels:
           severity: warning
@@ -19,14 +28,23 @@ groups:
           summary: "Agent {{ $labels.agent_id }} is reconnecting frequently"
           description: "Agent {{ $labels.agent_id }} in zone {{ $labels.zone }} reconnected more than 5 times in the last 5 minutes."
 
-      - alert: AnywhereHighHeartbeatRTT
-        expr: histogram_quantile(0.95, sum(rate(anywhere_agent_heartbeat_rtt_seconds_bucket[5m])) by (le, zone, agent_id)) > 0.25
+      - alert: AnywhereHeartbeatIntervalHigh
+        expr: histogram_quantile(0.95, sum(rate(anywhere_agent_heartbeat_interval_seconds_bucket[5m])) by (le, zone, agent_id)) > 5
         for: 3m
         labels:
           severity: warning
         annotations:
-          summary: "High heartbeat RTT on agent {{ $labels.agent_id }}"
-          description: "p95 heartbeat RTT in zone {{ $labels.zone }} for agent {{ $labels.agent_id }} exceeded 250ms for 3 minutes."
+          summary: "High heartbeat interval on agent {{ $labels.agent_id }}"
+          description: "p95 server-observed heartbeat interval in zone {{ $labels.zone }} for agent {{ $labels.agent_id }} exceeded 5s for 3 minutes."
+
+      - alert: AnywhereTunnelConnLimitRejected
+        expr: increase(anywhere_tunnel_connections_total{result="rejected_limit"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tunnel concurrency limit hit on port {{ $labels.port }}"
+          description: "Port {{ $labels.port }} ({{ $labels.protocol }}) in zone {{ $labels.zone }} rejected connections due to ProxyMaxConnectionsPerConfig."
 
       - alert: AnywhereUDPPacketDrops
         expr: rate(anywhere_udp_drops_total[5m]) > 1
@@ -54,6 +72,24 @@ groups:
         annotations:
           summary: "High IP whitelist reject rate on port {{ $labels.port }}"
           description: "Port {{ $labels.port }} ({{ $labels.protocol }}) in zone {{ $labels.zone }} rejected >5 requests/s."
+
+      - alert: AnywhereAuthFailureSpike
+        expr: sum(rate(anywhere_auth_attempts_total{result=~"fail|rate_limited"}[5m])) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated authentication failures"
+          description: "Management console/API authentication failures or rate limits exceeded 1 req/s for 2 minutes."
+
+      - alert: AnywhereConfigReloadFailed
+        expr: increase(anywhere_config_reloads_total{result="error"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SIGHUP hot-reload failed for {{ $labels.target }}"
+          description: "Reloading {{ $labels.target }} via SIGHUP failed; check anywhered logs."
 
       - alert: AnywhereConsoleHTTP5xx
         expr: |

@@ -21,6 +21,20 @@ var (
 		Help:      "Current number of active tunnel connections or UDP sessions.",
 	}, []string{"user", "zone", "port", "protocol"})
 
+	// TunnelConnectionsTotal counts tunnel connection attempts by outcome.
+	TunnelConnectionsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "tunnel_connections_total",
+		Help:      "Total number of tunnel connection attempts by result (accepted, rejected_whitelist, rejected_limit, failed_backend).",
+	}, []string{"user", "zone", "port", "protocol", "result"})
+
+	// ProxyConfigsActive tracks the number of active proxy rules per zone and protocol.
+	ProxyConfigsActive = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "proxy_configs_active",
+		Help:      "Current number of active proxy configurations.",
+	}, []string{"user", "zone", "protocol"})
+
 	// TunnelSetupDuration observes how long it takes to establish a tunnel to an agent.
 	TunnelSetupDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: namespace,
@@ -43,12 +57,41 @@ var (
 		Help:      "Total number of connection pool Get requests by result.",
 	}, []string{"zone", "result"})
 
+	// AgentOnline tracks whether an agent control connection is registered (1) or removed (0).
+	AgentOnline = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "agent_online",
+		Help:      "Whether an agent is currently connected to the server (1=online, 0=offline).",
+	}, []string{"user", "zone", "agent_id"})
+
 	// AgentMuxSessions tracks active yamux sessions per agent on the server.
 	AgentMuxSessions = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: namespace,
 		Name:      "agent_mux_sessions",
 		Help:      "Current number of active yamux sessions per agent.",
 	}, []string{"user", "zone", "agent_id"})
+
+	// AgentHeartbeatInterval observes the time elapsed between consecutive heartbeats received by the server.
+	AgentHeartbeatInterval = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: namespace,
+		Name:      "agent_heartbeat_interval_seconds",
+		Help:      "Observed interval between consecutive agent heartbeats received by the server.",
+		Buckets:   []float64{0.5, 0.9, 1.0, 1.1, 1.25, 1.5, 2, 5, 10, 30},
+	}, []string{"user", "zone", "agent_id"})
+
+	// AuthAttemptsTotal counts management console and API authentication attempts.
+	AuthAttemptsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "auth_attempts_total",
+		Help:      "Total authentication attempts by method (cookie, token, ed25519) and result (ok, fail, forbidden, rate_limited).",
+	}, []string{"method", "result"})
+
+	// ConfigReloadsTotal counts SIGHUP hot-reload operations.
+	ConfigReloadsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "config_reloads_total",
+		Help:      "Total number of SIGHUP hot-reload attempts by target (config, tls) and result (ok, error).",
+	}, []string{"target", "result"})
 
 	// AgentReconnectsTotal counts agent admin connection reconnects on the server.
 	AgentReconnectsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -104,7 +147,7 @@ func Handler() http.Handler {
 func GinMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.FullPath()
-		if path == "" {
+		if path == "" || path == "/api/*any" {
 			path = normalizeUnmatchedPath(c.Request.URL.Path)
 		}
 		if path == "/metrics" || path == "/healthz" || path == "/readyz" {
@@ -120,6 +163,22 @@ func GinMiddleware() gin.HandlerFunc {
 }
 
 func normalizeUnmatchedPath(p string) string {
+	switch p {
+	case "/api/v1/whoami",
+		"/api/v1/summary",
+		"/api/v1/agent/list",
+		"/api/v1/zone/list",
+		"/api/v1/proxy/list",
+		"/api/v1/proxy/add",
+		"/api/v1/proxy/update",
+		"/api/v1/proxy/delete",
+		"/api/v1/connection/list",
+		"/api/v1/connection/kill",
+		"/api/v1/whitelist/denys",
+		"/api/v1/support/ip",
+		"/favicon.ico":
+		return p
+	}
 	switch {
 	case len(p) >= 5 && p[:5] == "/api/":
 		return "/api/*"
@@ -127,8 +186,6 @@ func normalizeUnmatchedPath(p string) string {
 		return "/static/*"
 	case len(p) >= 8 && p[:8] == "/assets/":
 		return "/assets/*"
-	case p == "/favicon.ico":
-		return "/favicon.ico"
 	default:
 		return p
 	}

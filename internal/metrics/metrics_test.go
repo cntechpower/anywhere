@@ -36,3 +36,30 @@ func TestGinMiddlewareAndHandler(t *testing.T) {
 		t.Fatalf("expected http metric in /metrics output, got:\n%s", body)
 	}
 }
+
+func TestAPIWildcardPathNormalization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(GinMiddleware())
+	apiGroup := r.Group("/api")
+	apiGroup.Any("/*any", func(c *gin.Context) {
+		c.String(http.StatusOK, "ok")
+	})
+	r.GET("/metrics", gin.WrapH(Handler()))
+
+	for _, p := range []string{"/api/v1/proxy/list", "/api/v1/unknown/12345"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+	}
+
+	mw := httptest.NewRecorder()
+	r.ServeHTTP(mw, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := mw.Body.String()
+	if !strings.Contains(body, `path="/api/v1/proxy/list"`) {
+		t.Fatalf("expected /api/v1/proxy/list label, got:\n%s", body)
+	}
+	if !strings.Contains(body, `path="/api/*"`) {
+		t.Fatalf("expected unknown /api/ path to normalize to /api/*, got:\n%s", body)
+	}
+}
