@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,10 +67,18 @@ func (a *API) ListProxyJSON(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+func parseProxyID(raw string) (uint, error) {
+	idVal, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 32)
+	if err != nil || idVal == 0 || idVal > math.MaxInt32 {
+		return 0, fmt.Errorf("invalid id")
+	}
+	return uint(idVal), nil
+}
+
 func (a *API) ToggleProxyJSON(c *gin.Context) {
-	idVal, err := strconv.ParseUint(strings.TrimSpace(c.PostForm("id")), 10, 64)
-	if err != nil || idVal == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid id"})
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
 		return
 	}
 	enabled, err := strconv.ParseBool(strings.TrimSpace(c.PostForm("enabled")))
@@ -76,7 +86,7 @@ func (a *API) ToggleProxyJSON(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid enabled value"})
 		return
 	}
-	pc, err := config.GetById(int64(idVal))
+	pc, err := config.GetById(int64(id))
 	if err != nil {
 		code := errorStatusCode(err)
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
@@ -87,7 +97,7 @@ func (a *API) ToggleProxyJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
-	updated, err := a.server.SetProxyConfigEnabledById(uint(idVal), enabled)
+	updated, err := a.server.SetProxyConfigEnabledById(id, enabled)
 	if err != nil {
 		code := errorStatusCode(err)
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
@@ -97,13 +107,13 @@ func (a *API) ToggleProxyJSON(c *gin.Context) {
 }
 
 func (a *API) UpdateProxyRemarkJSON(c *gin.Context) {
-	idVal, err := strconv.ParseUint(strings.TrimSpace(c.PostForm("id")), 10, 64)
-	if err != nil || idVal == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid id"})
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
 		return
 	}
 	remark := strings.TrimSpace(c.PostForm("remark"))
-	pc, err := config.GetById(int64(idVal))
+	pc, err := config.GetById(int64(id))
 	if err != nil {
 		code := errorStatusCode(err)
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
@@ -114,7 +124,7 @@ func (a *API) UpdateProxyRemarkJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
-	updated, err := a.server.UpdateProxyConfigRemarkById(uint(idVal), remark)
+	updated, err := a.server.UpdateProxyConfigRemarkById(id, remark)
 	if err != nil {
 		code := errorStatusCode(err)
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
