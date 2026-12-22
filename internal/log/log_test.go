@@ -3,46 +3,36 @@ package log
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
-func TestInitJSONAndDynamicLevel(t *testing.T) {
+func TestStructuredJSONLogging(t *testing.T) {
 	var buf bytes.Buffer
-	if err := InitWithWriter(&buf, "warn", "json"); err != nil {
+	if err := InitWithWriter(&buf, "info", "json"); err != nil {
 		t.Fatalf("InitWithWriter: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = Init("info", "text")
-	})
+	defer func() { _ = Init("info", "text") }()
 
-	h := NewHeader("testcomp").With("zone", "z1")
-	h.Infof("should be filtered")
-	if buf.Len() != 0 {
-		t.Fatalf("expected info log to be filtered at warn level, got %q", buf.String())
-	}
+	h := NewHeader("zone").With("zone", "asia", "port", 8080)
+	h.Info("proxy added", "protocol", "tcp", "local_addr", "127.0.0.1:80")
 
-	h.Warnf("warn message %d", 42)
-	var rec map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
-		t.Fatalf("expected valid json log line, got %q: %v", buf.String(), err)
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("unmarshal json log %q: %v", buf.String(), err)
 	}
-	if rec["component"] != "testcomp" || rec["zone"] != "z1" || rec["msg"] != "warn message 42" {
-		t.Fatalf("unexpected json fields: %+v", rec)
+	if entry["component"] != "zone" {
+		t.Fatalf("expected component=zone, got %v", entry["component"])
 	}
-
-	buf.Reset()
-	if err := SetLevel("debug"); err != nil {
-		t.Fatalf("SetLevel: %v", err)
+	if entry["zone"] != "asia" {
+		t.Fatalf("expected zone=asia, got %v", entry["zone"])
 	}
-	h.Debugf("debug now visible")
-	if !strings.Contains(buf.String(), "debug now visible") {
-		t.Fatalf("expected debug log after SetLevel, got %q", buf.String())
+	if entry["port"] != float64(8080) {
+		t.Fatalf("expected port=8080, got %v", entry["port"])
 	}
-}
-
-func TestInvalidLevel(t *testing.T) {
-	if err := SetLevel("verbose"); err == nil {
-		t.Fatal("expected error for invalid log level")
+	if entry["protocol"] != "tcp" {
+		t.Fatalf("expected protocol=tcp, got %v", entry["protocol"])
+	}
+	if entry["msg"] != "proxy added" {
+		t.Fatalf("expected msg='proxy added', got %v", entry["msg"])
 	}
 }

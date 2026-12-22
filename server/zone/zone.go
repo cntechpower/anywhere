@@ -93,15 +93,15 @@ func NewZone(userName, zoneName string, idleTimeout time.Duration) IZone {
 }
 
 func (z *Zone) RegisterAgent(agentId string, c net.Conn) (isUpdate bool) {
-	h := log.NewHeader("RegisterAgent")
+	h := log.NewHeader("zone").With("user", z.userName, "zone", z.zoneName, "agent_id", agentId)
 	z.agentsRwMutex.Lock()
 	defer z.agentsRwMutex.Unlock()
 	if a, ok := z.agents[agentId]; ok {
-		h.Infof("reset admin conn for user %s, zone %s, agent %s", z.userName, z.zoneName, agentId)
+		h.Info("reset admin conn")
 		a.ResetAdminConn(c)
 		return true
 	}
-	h.Infof("build admin conn for user %s, zone %s, agent %s", z.userName, z.zoneName, agentId)
+	h.Info("build admin conn")
 	z.agents[agentId] = zoneagent.NewAgentInfo(z.userName, z.zoneName, agentId, c, z.HandleUDPResponse)
 	return false
 }
@@ -148,7 +148,9 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 	p := newProxyConfigStats(cfg, acl)
 	if !cfg.IsEnabled() {
 		z.proxyConfigs[key] = p
-		log.Infof(log.NewHeader("AddProxyConfig"), "loaded disabled %s proxy %d -> %s in zone %s", cfg.ListenType, cfg.RemotePort, cfg.LocalAddr, z.zoneName)
+		log.NewHeader("zone").Info("loaded disabled proxy",
+			"user", cfg.UserName, "zone", z.zoneName, "protocol", cfg.ListenType,
+			"port", cfg.RemotePort, "local_addr", cfg.LocalAddr)
 		return nil
 	}
 	if err := z.startProxyListener(p); err != nil {
@@ -188,7 +190,9 @@ func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
 		metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, model.ListenTypeUDP).Inc()
 		z.wg.Add(1)
 		go z.serveUDP(p, up, closeCh)
-		log.Infof(log.NewHeader("AddProxyConfig"), "added udp proxy %d -> %s in zone %s", p.RemotePort, p.LocalAddr, z.zoneName)
+		log.NewHeader("zone").Info("added proxy listener",
+			"user", p.UserName, "zone", z.zoneName, "protocol", model.ListenTypeUDP,
+			"port", p.RemotePort, "local_addr", p.LocalAddr)
 		return nil
 	}
 
@@ -202,7 +206,9 @@ func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
 	metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, model.ListenTypeTCP).Inc()
 	z.wg.Add(1)
 	go z.serveTCP(p, ln, closeCh)
-	log.Infof(log.NewHeader("AddProxyConfig"), "added tcp proxy %d -> %s in zone %s", p.RemotePort, p.LocalAddr, z.zoneName)
+	log.NewHeader("zone").Info("added proxy listener",
+		"user", p.UserName, "zone", z.zoneName, "protocol", model.ListenTypeTCP,
+		"port", p.RemotePort, "local_addr", p.LocalAddr)
 	return nil
 }
 
@@ -333,8 +339,8 @@ func (z *Zone) UpdateProxyConfigWhiteListConfig(remotePort int, localAddr, white
 
 func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener, closeCh <-chan struct{}) {
 	defer z.wg.Done()
-	h := log.NewHeader(fmt.Sprintf("tunnel-%s-(%d->%s)", p.UserName, p.RemotePort, p.LocalAddr))
-	h.Infof("starting new tcp listener on port %d", p.RemotePort)
+	h := log.NewHeader("tunnel").With("user", p.UserName, "zone", p.ZoneName, "protocol", "tcp", "port", p.RemotePort, "local_addr", p.LocalAddr)
+	h.Info("starting tcp listener")
 
 	sem := make(chan struct{}, constants.ProxyMaxConnectionsPerConfig)
 	for {
@@ -394,6 +400,9 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 		metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "rejected_whitelist").Inc()
 		if p.shouldRecordDeny(ip) {
 			_ = whitelist.AddWhiteListDenyIp(p.RemotePort, p.UserName, p.ZoneName, p.LocalAddr, ip)
+			log.NewHeader("whitelist").Warn("connection rejected by whitelist",
+				"user", p.UserName, "zone", p.ZoneName, "protocol", "tcp",
+				"port", p.RemotePort, "local_addr", p.LocalAddr, "client_ip", ip)
 		}
 		return
 	}
@@ -409,7 +418,9 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 			_ = c.Close()
 			p.AddConnectRejectedCount(1)
 			metrics.TunnelConnectionsTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "failed_backend").Inc()
-			log.Infof(log.NewHeader("proxy"), "get conn for %s error: %v", p.LocalAddr, err)
+			log.NewHeader("proxy").Warn("get backend conn failed",
+				"user", p.UserName, "zone", p.ZoneName, "port", p.RemotePort,
+				"local_addr", p.LocalAddr, "client_ip", ip, "error", err)
 			return
 		}
 		if dst.GetConn() == nil {

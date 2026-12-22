@@ -15,13 +15,13 @@ func AddWhiteListDenyIp(remotePort int, userName, zoneName, localAddr, ip string
 		LocalAddr:  localAddr,
 		IP:         ip,
 	}
-	err = dao.PersistDB().Save(r).Error
+	err = dao.DefaultStore().DB().Save(r).Error
 	return
 }
 
 func GetWhiteListDenyRank(limit int) (details []*model.WhiteListDenyRecord, err error) {
 	details = make([]*model.WhiteListDenyRecord, 0)
-	err = dao.PersistDB().Order("id DESC").Limit(limit).Find(&details).Error
+	err = dao.DefaultStore().DB().Order("id DESC").Limit(limit).Find(&details).Error
 	return
 }
 
@@ -31,6 +31,6 @@ func CleanupOldDenyRecords(retention time.Duration) (int64, error) {
 		return 0, nil
 	}
 	cutoff := time.Now().Add(-retention)
-	res := dao.PersistDB().Unscoped().Where("created_at < ?", cutoff).Delete(&model.WhiteListDenyRecord{})
+	res := dao.DefaultStore().DB().Unscoped().Where("created_at < ?", cutoff).Delete(&model.WhiteListDenyRecord{})
 	return res.RowsAffected, res.Error
 }

@@ -97,6 +97,22 @@ func (h *Header) get() *slog.Logger {
 	return b
 }
 
+func (h *Header) Debug(msg string, args ...any) {
+	h.get().Debug(msg, args...)
+}
+
+func (h *Header) Info(msg string, args ...any) {
+	h.get().Info(msg, args...)
+}
+
+func (h *Header) Warn(msg string, args ...any) {
+	h.get().Warn(msg, args...)
+}
+
+func (h *Header) Error(msg string, args ...any) {
+	h.get().Error(msg, args...)
+}
+
 func (h *Header) Debugf(format string, args ...any) {
 	h.get().Debug(fmt.Sprintf(format, args...))
 }

@@ -159,59 +159,60 @@ func (s *Server) handleNewServerConnection(c net.Conn) {
 	case model.PkgControlConnRegister:
 		m, err := model.ParseControlRegisterPkg(msg.Message)
 		if err != nil {
-			h.Errorf("corrupted ControlRegister packet from %s: %v", c.RemoteAddr(), err)
+			h.Error("corrupted ControlRegister packet", "remote_addr", c.RemoteAddr().String(), "error", err)
 			_ = c.Close()
 			return
 		}
 		if !s.userValidator.ValidateUserPass(m.UserName, m.PassWord) {
-			h.Errorf("validate userName and password from %s failed", c.RemoteAddr())
+			h.Warn("agent control auth failed", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "remote_addr", c.RemoteAddr().String())
 			_ = wc.Send(model.NewAuthenticationFailMsg("validate userName and password fail"))
 			_ = c.Close()
 			return
 		}
+		ah := h.With("user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "remote_addr", c.RemoteAddr().String())
 		if isUpdate := s.RegisterAgent(m.UserName, m.AgentGroup, m.AgentId, c); isUpdate {
-			h.Infof("rebuilt control connection for zone %s, agent %s", m.AgentGroup, m.AgentId)
+			ah.Info("rebuilt control connection")
 		} else {
-			h.Infof("accepted control connection from zone %s, agent %s", m.AgentGroup, m.AgentId)
+			ah.Info("accepted control connection")
 		}
 	case model.PkgTunnelBegin:
 		m, err := model.ParseTunnelBeginPkg(msg.Message)
 		if err != nil {
-			h.Errorf("corrupted PkgTunnelBegin packet from %s: %v", c.RemoteAddr(), err)
+			h.Error("corrupted PkgTunnelBegin packet", "remote_addr", c.RemoteAddr().String(), "error", err)
 			_ = c.Close()
 			return
 		}
 		z, ok := s.getZone(m.UserName, m.AgentGroup)
 		if !ok {
-			h.Errorf("data conn from unknown user %s / zone %s", m.UserName, m.AgentGroup)
+			h.Warn("data conn from unknown zone", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "remote_addr", c.RemoteAddr().String())
 			_ = c.Close()
 			return
 		}
 		if err := z.PutProxyConnection(ctx, m.AgentId, m.LocalAddr, m.Token, c); err != nil {
-			h.Errorf("put proxy conn from agent %s error: %v", m.AgentId, err)
+			h.Error("put proxy conn failed", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "local_addr", m.LocalAddr, "error", err)
 			_ = c.Close()
 			return
 		}
 	case model.PkgMuxRegister:
 		m, err := model.ParseMuxRegisterPkg(msg.Message)
 		if err != nil {
-			h.Errorf("corrupted MuxRegister packet from %s: %v", c.RemoteAddr(), err)
+			h.Error("corrupted MuxRegister packet", "remote_addr", c.RemoteAddr().String(), "error", err)
 			_ = c.Close()
 			return
 		}
 		if !s.userValidator.ValidateUserPass(m.UserName, m.PassWord) {
-			h.Errorf("validate userName and password for mux conn from %s failed", c.RemoteAddr())
+			h.Warn("agent mux auth failed", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "remote_addr", c.RemoteAddr().String())
 			_ = c.Close()
 			return
 		}
 		if err := s.RegisterAgentMux(m.UserName, m.AgentGroup, m.AgentId, c); err != nil {
-			h.Errorf("register mux conn for zone %s, agent %s error: %v", m.AgentGroup, m.AgentId, err)
+			h.Error("register mux conn failed", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "error", err)
 			_ = c.Close()
 			return
 		}
-		h.Infof("accepted mux transport connection from zone %s, agent %s", m.AgentGroup, m.AgentId)
+		h.Info("accepted mux transport connection", "user", m.UserName, "zone", m.AgentGroup, "agent_id", m.AgentId, "remote_addr", c.RemoteAddr().String())
 	default:
-		h.Errorf("unknown msg type %s from %s", msg.ReqType, c.RemoteAddr())
+		h.Warn("unknown handshake msg type", "msg_type", msg.ReqType, "remote_addr", c.RemoteAddr().String())
 		_ = c.Close()
 	}
 }

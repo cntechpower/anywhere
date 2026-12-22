@@ -27,7 +27,7 @@ import (
 
 // ensureConf loads anywhered.json on demand for CLI commands.
 func ensureConf() error {
-	if conf.Conf != nil {
+	if conf.Current() != nil {
 		return nil
 	}
 	return conf.Init()
@@ -36,8 +36,8 @@ func ensureConf() error {
 // grpcAddr resolves the management gRPC address lazily. Reading the config in
 // a package init() ran before conf.Init and failed silently.
 func grpcAddr() string {
-	if conf.Conf != nil && conf.Conf.UiConfig != nil {
-		return conf.Conf.UiConfig.GrpcAddr
+	if cfg := conf.Current(); cfg != nil && cfg.UiConfig != nil {
+		return cfg.UiConfig.GrpcAddr
 	}
 	addr, _ := conf.GetGrpcAddr()
 	return addr
@@ -93,7 +93,8 @@ func NewClient(silenceOutput bool) (pb.AnywhereServerClient, error) {
 		}),
 	}
 
-	if conf.Conf.UiConfig.GrpcInsecure {
+	cfg := conf.Current()
+	if cfg.UiConfig.GrpcInsecure {
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	} else {
 		serverName := os.Getenv("ANYWHERE_TLS_SERVER_NAME")
@@ -101,7 +102,7 @@ func NewClient(silenceOutput bool) (pb.AnywhereServerClient, error) {
 			serverName = "anywhere.local"
 		}
 		clientTLS, err := tlsutil.ParseClientTlsConfig(
-			conf.Conf.AgentSsl.CertFile, conf.Conf.AgentSsl.KeyFile, conf.Conf.AgentSsl.CaFile,
+			cfg.AgentSsl.CertFile, cfg.AgentSsl.KeyFile, cfg.AgentSsl.CaFile,
 			serverName, false)
 		if err != nil {
 			return nil, fmt.Errorf("build grpc client tls config: %w", err)

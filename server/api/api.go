@@ -20,7 +20,7 @@ func Start(ctx context.Context, s *server.Server, tlsConfig *tls.Config, apiExit
 // StartWithStaticDir behaves like Start while allowing callers to override the
 // web UI static asset directory.
 func StartWithStaticDir(ctx context.Context, s *server.Server, tlsConfig *tls.Config, staticDir string, apiExitChan chan error) error {
-	go rpcHandler.StartRpcServer(ctx, s, conf.Conf.UiConfig.GrpcAddr, tlsConfig, apiExitChan)
+	go rpcHandler.StartRpcServer(ctx, s, conf.Current().UiConfig.GrpcAddr, tlsConfig, apiExitChan)
 
 	jwtValidator, err := auth.NewJwtValidator(conf.JwtSecret())
 	if err != nil {
