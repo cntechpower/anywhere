@@ -11,6 +11,8 @@ export interface ProxyConfig {
   network_flow_remote_to_local_in_bytes?: number;
   proxy_connect_count?: number;
   proxy_connect_reject_count?: number;
+  remark?: string;
+  enabled?: boolean;
 }
 
 export interface AgentInfo {
@@ -68,6 +70,7 @@ export interface LoginFormValues {
 export interface WhiteListValues {
   white_list_enable?: boolean;
   white_list_ips?: string;
+  remark?: string;
 }
 
 export interface ProxyFormValues extends WhiteListValues {

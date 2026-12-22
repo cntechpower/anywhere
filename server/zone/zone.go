@@ -36,6 +36,8 @@ type IZone interface {
 	FlushJoinedConnections()
 	GetCurrentConnectionCount() int
 	UpdateProxyConfigWhiteListConfig(remotePort int, localAddr, whiteCidrs string, whiteListEnable bool) error
+	SetProxyConfigEnabled(remotePort int, localAddr string, enabled bool) error
+	SetProxyConfigRemark(remotePort int, localAddr, remark string) error
 
 	Infos() []*model.AgentInfoInServer
 	Info() *model.ZoneInfo
@@ -144,12 +146,25 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 		return fmt.Errorf("init whitelist: %w", err)
 	}
 	p := newProxyConfigStats(cfg, acl)
+	if !cfg.IsEnabled() {
+		z.proxyConfigs[key] = p
+		log.Infof(log.NewHeader("AddProxyConfig"), "loaded disabled %s proxy %d -> %s in zone %s", cfg.ListenType, cfg.RemotePort, cfg.LocalAddr, z.zoneName)
+		return nil
+	}
+	if err := z.startProxyListener(p); err != nil {
+		return err
+	}
+	z.proxyConfigs[key] = p
+	return nil
+}
 
-	addr := "0.0.0.0:" + strconv.Itoa(cfg.RemotePort)
-	if cfg.ListenType == model.ListenTypeUDP {
+func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
+	closeCh := p.resetCloseChan()
+	addr := "0.0.0.0:" + strconv.Itoa(p.RemotePort)
+	if p.ListenType == model.ListenTypeUDP {
 		ln, err := util.ListenUdp(addr)
 		if err != nil {
-			return fmt.Errorf("listen udp on port %d: %w", cfg.RemotePort, err)
+			return fmt.Errorf("listen udp on port %d: %w", p.RemotePort, err)
 		}
 		var up *udpProxy
 		up = newUDPProxy(p, ln,
@@ -167,25 +182,68 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 				z.udpSessionRoutes.Delete(sessionID)
 			},
 		)
+		p.closeMu.Lock()
 		p.udp = up
-		z.proxyConfigs[key] = p
-		metrics.ProxyConfigsActive.WithLabelValues(cfg.UserName, z.zoneName, model.ListenTypeUDP).Inc()
+		p.closeMu.Unlock()
+		metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, model.ListenTypeUDP).Inc()
 		z.wg.Add(1)
-		go z.serveUDP(p)
-		log.Infof(log.NewHeader("AddProxyConfig"), "added udp proxy %d -> %s in zone %s", cfg.RemotePort, cfg.LocalAddr, z.zoneName)
+		go z.serveUDP(p, up, closeCh)
+		log.Infof(log.NewHeader("AddProxyConfig"), "added udp proxy %d -> %s in zone %s", p.RemotePort, p.LocalAddr, z.zoneName)
 		return nil
 	}
 
 	ln, err := util.ListenTcp(addr)
 	if err != nil {
-		return fmt.Errorf("listen tcp on port %d: %w", cfg.RemotePort, err)
+		return fmt.Errorf("listen tcp on port %d: %w", p.RemotePort, err)
 	}
+	p.closeMu.Lock()
 	p.tcpLn = ln
-	z.proxyConfigs[key] = p
-	metrics.ProxyConfigsActive.WithLabelValues(cfg.UserName, z.zoneName, model.ListenTypeTCP).Inc()
+	p.closeMu.Unlock()
+	metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, model.ListenTypeTCP).Inc()
 	z.wg.Add(1)
-	go z.serveTCP(p, ln)
-	log.Infof(log.NewHeader("AddProxyConfig"), "added tcp proxy %d -> %s in zone %s", cfg.RemotePort, cfg.LocalAddr, z.zoneName)
+	go z.serveTCP(p, ln, closeCh)
+	log.Infof(log.NewHeader("AddProxyConfig"), "added tcp proxy %d -> %s in zone %s", p.RemotePort, p.LocalAddr, z.zoneName)
+	return nil
+}
+
+func (z *Zone) SetProxyConfigEnabled(remotePort int, localAddr string, enabled bool) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.Lock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	if !enabled {
+		p.updateEnabled(false)
+		if p.stopListener() {
+			proto := model.ListenTypeTCP
+			if p.ListenType == model.ListenTypeUDP {
+				proto = model.ListenTypeUDP
+			}
+			metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
+		}
+		return nil
+	}
+	if p.snapshot().IsEnabled() && !p.closed() {
+		return nil
+	}
+	if err := z.startProxyListener(p); err != nil {
+		return err
+	}
+	p.updateEnabled(true)
+	return nil
+}
+
+func (z *Zone) SetProxyConfigRemark(remotePort int, localAddr, remark string) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	p.updateRemark(remark)
 	return nil
 }
 
@@ -201,11 +259,12 @@ func (z *Zone) RemoveProxyConfig(remotePort int, localAddr string) error {
 		return fmt.Errorf("no such proxy config %s", key)
 	}
 	proto := model.ListenTypeTCP
-	if p.udp != nil {
+	if p.ListenType == model.ListenTypeUDP {
 		proto = model.ListenTypeUDP
 	}
-	metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
-	p.Close()
+	if p.stopListener() {
+		metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
+	}
 	return nil
 }
 
@@ -272,7 +331,7 @@ func (z *Zone) UpdateProxyConfigWhiteListConfig(remotePort int, localAddr, white
 
 // ---- TCP ----
 
-func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener) {
+func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener, closeCh <-chan struct{}) {
 	defer z.wg.Done()
 	h := log.NewHeader(fmt.Sprintf("tunnel-%s-(%d->%s)", p.UserName, p.RemotePort, p.LocalAddr))
 	h.Infof("starting new tcp listener on port %d", p.RemotePort)
@@ -288,7 +347,7 @@ func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener) {
 			select {
 			case <-z.closeCh:
 				return
-			case <-p.closeChan:
+			case <-closeCh:
 				return
 			case <-time.After(50 * time.Millisecond):
 			}
@@ -299,7 +358,7 @@ func (z *Zone) serveTCP(p *ProxyConfigStats, ln *net.TCPListener) {
 		case <-z.closeCh:
 			_ = c.Close()
 			return
-		case <-p.closeChan:
+		case <-closeCh:
 			_ = c.Close()
 			return
 		default:
@@ -398,14 +457,14 @@ func (z *Zone) openMuxTCPStream(localAddr string) (net.Conn, string, error) {
 
 // ---- UDP ----
 
-func (z *Zone) serveUDP(p *ProxyConfigStats) {
+func (z *Zone) serveUDP(p *ProxyConfigStats, up *udpProxy, closeCh <-chan struct{}) {
 	defer z.wg.Done()
 	h := log.NewHeader(fmt.Sprintf("udp-tunnel-%s-(%d->%s)", p.UserName, p.RemotePort, p.LocalAddr))
 	h.Infof("starting new udp listener on port %d", p.RemotePort)
 
 	buf := make([]byte, constants.UDPMaxDatagramSize)
 	for {
-		n, client, err := p.udp.listener.ReadFromUDP(buf)
+		n, client, err := up.listener.ReadFromUDP(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return
@@ -413,7 +472,7 @@ func (z *Zone) serveUDP(p *ProxyConfigStats) {
 			select {
 			case <-z.closeCh:
 				return
-			case <-p.closeChan:
+			case <-closeCh:
 				return
 			case <-time.After(50 * time.Millisecond):
 			}
@@ -430,7 +489,7 @@ func (z *Zone) serveUDP(p *ProxyConfigStats) {
 			}
 			continue
 		}
-		p.udp.handleDatagram(buf[:n], client)
+		up.handleDatagram(buf[:n], client)
 	}
 }
 
@@ -586,12 +645,13 @@ func (z *Zone) Shutdown() {
 		z.proxyConfigMutex.Unlock()
 		for _, p := range configs {
 			proto := model.ListenTypeTCP
-			if p.udp != nil {
+			if p.ListenType == model.ListenTypeUDP {
 				proto = model.ListenTypeUDP
 			}
-			metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
+			if p.stopListener() {
+				metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
+			}
 			p.flush()
-			p.Close()
 		}
 
 		z.agentsRwMutex.Lock()

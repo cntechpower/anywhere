@@ -58,6 +58,21 @@ type ProxyConfig struct {
 	ProxyConnectRejectCount         uint64 `json:"proxy_connect_reject_count"`
 	// 监听类型: TCP/UDP
 	ListenType string `json:"listen_type"`
+	// Remark is an optional human-friendly description for this proxy rule.
+	Remark string `json:"remark"`
+	// Enabled controls whether the listener is active. Nil is treated as true
+	// for backward compatibility with older configs/clients.
+	Enabled *bool `json:"enabled" gorm:"default:true"`
+}
+
+// IsEnabled reports whether the proxy rule is enabled (defaults to true when unset).
+func (c *ProxyConfig) IsEnabled() bool {
+	return c == nil || c.Enabled == nil || *c.Enabled
+}
+
+// BoolPtr returns a pointer to v.
+func BoolPtr(v bool) *bool {
+	return &v
 }
 
 type WhiteListDenyRecord struct {

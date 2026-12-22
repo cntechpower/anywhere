@@ -62,6 +62,17 @@ func TestProxyConfigCRUD(t *testing.T) {
 		t.Fatalf("Iterator total=%d err=%v", total, err)
 	}
 
+	if err := UpdateRemark(cfg.ID, "prod-ssh"); err != nil {
+		t.Fatalf("UpdateRemark: %v", err)
+	}
+	if err := UpdateEnabled(cfg.ID, false); err != nil {
+		t.Fatalf("UpdateEnabled: %v", err)
+	}
+	reloaded, err := GetById(int64(cfg.ID))
+	if err != nil || reloaded.Remark != "prod-ssh" || reloaded.IsEnabled() {
+		t.Fatalf("unexpected reloaded config: (%+v, %v)", reloaded, err)
+	}
+
 	if err := RemoveByKey("alice", "z1", 8080, "127.0.0.1:80"); err != nil {
 		t.Fatalf("RemoveByKey: %v", err)
 	}

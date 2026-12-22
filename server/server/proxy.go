@@ -64,3 +64,35 @@ func (s *Server) RemoveProxyConfigById(id uint) error {
 	}
 	return config.Remove(uint(id))
 }
+
+func (s *Server) SetProxyConfigEnabledById(id uint, enabled bool) (*model.ProxyConfig, error) {
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigEnabled(pc.RemotePort, pc.LocalAddr, enabled); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdateEnabled(id, enabled); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}
+
+func (s *Server) UpdateProxyConfigRemarkById(id uint, remark string) (*model.ProxyConfig, error) {
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigRemark(pc.RemotePort, pc.LocalAddr, remark); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdateRemark(id, remark); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}

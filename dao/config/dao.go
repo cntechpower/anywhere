@@ -117,3 +117,13 @@ func GetById(id int64) (res *model.ProxyConfig, err error) {
 	err = dao.PersistDB().First(res, "id = ?", id).Error
 	return
 }
+
+// UpdateRemark updates only the remark column for the given proxy config ID.
+func UpdateRemark(id uint, remark string) error {
+	return dao.PersistDB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("remark", remark).Error
+}
+
+// UpdateEnabled updates only the enabled column for the given proxy config ID.
+func UpdateEnabled(id uint, enabled bool) error {
+	return dao.PersistDB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("enabled", enabled).Error
+}
