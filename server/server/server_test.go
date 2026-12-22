@@ -152,3 +152,42 @@ func TestRestorePersistedZonesAndRemoveOfflineProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyRemarkAndToggle(t *testing.T) {
+	s := newTestServer(t)
+	defer shutdownServer(t, s)
+
+	c1, c2 := net.Pipe()
+	defer func() { _ = c1.Close(); _ = c2.Close() }()
+	s.RegisterAgent("admin", "toggle-zone", "agent-t", c1)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	cfg, err := s.AddProxyConfigAndReturn("admin", "toggle-zone", port, "127.0.0.1:80", false, "", model.ListenTypeTCP)
+	if err != nil {
+		t.Fatalf("AddProxyConfigAndReturn: %v", err)
+	}
+	if !cfg.IsEnabled() {
+		t.Fatal("new proxy config must default to enabled")
+	}
+
+	updated, err := s.UpdateProxyConfigRemarkById(cfg.ID, "my-service")
+	if err != nil || updated.Remark != "my-service" {
+		t.Fatalf("UpdateProxyConfigRemarkById = (%+v, %v)", updated, err)
+	}
+
+	disabled, err := s.SetProxyConfigEnabledById(cfg.ID, false)
+	if err != nil || disabled.IsEnabled() {
+		t.Fatalf("disable failed: (%+v, %v)", disabled, err)
+	}
+
+	enabled, err := s.SetProxyConfigEnabledById(cfg.ID, true)
+	if err != nil || !enabled.IsEnabled() {
+		t.Fatalf("re-enable failed: (%+v, %v)", enabled, err)
+	}
+}

@@ -82,8 +82,18 @@ func addUIRouter(router *gin.Engine, dir string) error {
 func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 	apiRouter := router.Group("/api")
 	apiRouter.Any("/*any", func(c *gin.Context) {
-		if c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/whoami" {
+		switch {
+		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/whoami":
 			a.WhoAmI(c)
+			return
+		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/proxy/list":
+			a.ListProxyJSON(c)
+			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/toggle":
+			a.ToggleProxyJSON(c)
+			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/remark":
+			a.UpdateProxyRemarkJSON(c)
 			return
 		}
 		restHandler.ServeHTTP(c.Writer, c.Request)

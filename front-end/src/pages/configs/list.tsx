@@ -50,6 +50,7 @@ function matches(record: ProxyConfig, query: string): boolean {
     record.remote_port,
     record.whitelist_ips,
     record.listen_type,
+    record.remark,
     record.id,
   ]
     .filter((value) => value !== undefined && value !== null)
@@ -64,6 +65,10 @@ function listenType(record: ProxyConfig): "TCP" | "UDP" {
 
 function whitelistOn(record: ProxyConfig): boolean {
   return Boolean(record.is_whitelist_on);
+}
+
+function isRuleEnabled(record: ProxyConfig): boolean {
+  return record.enabled !== false;
 }
 
 export default function ProxyConfigList() {
@@ -97,6 +102,7 @@ export default function ProxyConfigList() {
       form.setFieldsValue({
         white_list_enable: whitelistOn(editing),
         white_list_ips: editing.whitelist_ips ?? "",
+        remark: editing.remark ?? "",
       });
     }
   }, [editing, form]);
@@ -105,6 +111,19 @@ export default function ProxyConfigList() {
     try {
       await apiPostForm(apis.proxyAgentDelApi, { id: record.id });
       message.success("配置已删除");
+      reload();
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    }
+  };
+
+  const handleToggle = async (record: ProxyConfig, next: boolean) => {
+    try {
+      await apiPostForm(apis.proxyConfigToggleApi, {
+        id: record.id,
+        enabled: next,
+      });
+      message.success(next ? "配置已启用" : "配置已暂停");
       reload();
     } catch (err) {
       message.error(apiErrorMessage(err));
@@ -125,7 +144,14 @@ export default function ProxyConfigList() {
         white_list_enable: Boolean(values.white_list_enable),
         white_list_ips: values.white_list_ips ?? "",
       });
-      message.success("白名单配置已更新");
+      const nextRemark = (values.remark ?? "").trim();
+      if (nextRemark !== (editing.remark ?? "")) {
+        await apiPostForm(apis.proxyConfigRemarkApi, {
+          id: editing.id,
+          remark: nextRemark,
+        });
+      }
+      message.success("配置已更新");
       setEditing(null);
       reload();
     } catch (err) {
@@ -152,8 +178,29 @@ export default function ProxyConfigList() {
       title: "内网目标",
       dataIndex: "local_addr",
       key: "local_addr",
-      render: (value: string | undefined) => (
-        <span className="mono-text">{value || "-"}</span>
+      render: (value: string | undefined, record: ProxyConfig) => (
+        <div className="cell-stack">
+          <span className="mono-text">{value || "-"}</span>
+          {record.remark && (
+            <span className="cell-muted" style={{ fontSize: 12 }}>
+              {record.remark}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: "状态",
+      key: "enabled",
+      width: 100,
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={isRuleEnabled(record)}
+          checkedChildren="启用"
+          unCheckedChildren="暂停"
+          onChange={(checked) => handleToggle(record, checked)}
+        />
       ),
     },
     {
@@ -435,7 +482,7 @@ export default function ProxyConfigList() {
       )}
 
       <Modal
-        title="编辑白名单"
+        title="编辑配置"
         open={Boolean(editing)}
         onCancel={() => setEditing(null)}
         onOk={() => form.submit()}
@@ -457,8 +504,12 @@ export default function ProxyConfigList() {
               initialValues={{
                 white_list_enable: whitelistOn(editing),
                 white_list_ips: editing.whitelist_ips ?? "",
+                remark: editing.remark ?? "",
               }}
             >
+              <Form.Item label="备注" name="remark">
+                <Input maxLength={120} placeholder="可选备注，便于识别服务" />
+              </Form.Item>
               <Form.Item
                 label="白名单开关"
                 name="white_list_enable"

@@ -31,11 +31,11 @@ type ProxyConfigStats struct {
 
 	acl       *auth.WhiteListValidator
 	closeChan chan struct{}
-	closeOnce sync.Once
+	closeMu   sync.Mutex
 	dirty     atomic.Bool
-	// tcpLn is the TCP listener of this config (nil for UDP configs).
+	// tcpLn is the TCP listener of this config (nil for UDP or disabled configs).
 	tcpLn *net.TCPListener
-	// udp holds the sessions of a UDP proxy config; nil for TCP configs.
+	// udp holds the sessions of a UDP proxy config; nil for TCP or disabled configs.
 	udp *udpProxy
 
 	denyMu sync.Mutex
@@ -59,20 +59,52 @@ func newProxyConfigStats(cfg *model.ProxyConfig, acl *auth.WhiteListValidator) *
 // is what unblocks the serving goroutine; only closing closeChan leaves
 // Accept() blocked forever.
 func (c *ProxyConfigStats) Close() {
-	c.closeOnce.Do(func() {
-		close(c.closeChan)
-		if c.tcpLn != nil {
-			_ = c.tcpLn.Close()
-		}
-		if c.udp != nil {
-			c.udp.Close()
-		}
-	})
+	c.stopListener()
+}
+
+// stopListener shuts down any active TCP/UDP listener while keeping stats intact
+// so a paused rule can be re-enabled later.
+func (c *ProxyConfigStats) stopListener() (wasActive bool) {
+	c.closeMu.Lock()
+	ch := c.closeChan
+	c.closeChan = nil
+	tcpLn := c.tcpLn
+	c.tcpLn = nil
+	udpMgr := c.udp
+	c.udp = nil
+	c.closeMu.Unlock()
+
+	if ch != nil {
+		close(ch)
+	}
+	if tcpLn != nil {
+		wasActive = true
+		_ = tcpLn.Close()
+	}
+	if udpMgr != nil {
+		wasActive = true
+		udpMgr.Close()
+	}
+	return wasActive
+}
+
+func (c *ProxyConfigStats) resetCloseChan() chan struct{} {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	ch := make(chan struct{})
+	c.closeChan = ch
+	return ch
 }
 
 func (c *ProxyConfigStats) closed() bool {
+	c.closeMu.Lock()
+	ch := c.closeChan
+	c.closeMu.Unlock()
+	if ch == nil {
+		return true
+	}
 	select {
-	case <-c.closeChan:
+	case <-ch:
 		return true
 	default:
 		return false
@@ -119,6 +151,8 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 	c.cfgMu.RLock()
 	isWhiteListOn := c.IsWhiteListOn
 	whiteCidrList := c.WhiteCidrList
+	remark := c.Remark
+	enabled := c.ProxyConfig.IsEnabled()
 	c.cfgMu.RUnlock()
 
 	return &model.ProxyConfig{
@@ -134,7 +168,23 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 		ProxyConnectCount:               c.connectCount.Load(),
 		ProxyConnectRejectCount:         c.rejectCount.Load(),
 		ListenType:                      c.ListenType,
+		Remark:                          remark,
+		Enabled:                         model.BoolPtr(enabled),
 	}
+}
+
+func (c *ProxyConfigStats) updateRemark(remark string) {
+	c.cfgMu.Lock()
+	c.Remark = remark
+	c.cfgMu.Unlock()
+	c.dirty.Store(true)
+}
+
+func (c *ProxyConfigStats) updateEnabled(enabled bool) {
+	c.cfgMu.Lock()
+	c.Enabled = model.BoolPtr(enabled)
+	c.cfgMu.Unlock()
+	c.dirty.Store(true)
 }
 
 // updateWhiteList stores the new whitelist settings under the config lock.

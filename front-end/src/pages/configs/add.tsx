@@ -94,6 +94,7 @@ export default function AddProxyConfig() {
         white_list_enable: Boolean(values.white_list_enable),
         white_list_ips: values.white_list_ips ?? "",
         listen_type: values.listen_type ?? "tcp",
+        remark: (values.remark ?? "").trim(),
       });
       message.success("代理配置已创建");
       setCreated({
@@ -239,6 +240,14 @@ export default function AddProxyConfig() {
 
               <Form.Item label="监听类型" name="listen_type">
                 <ProtocolSelect />
+              </Form.Item>
+
+              <Form.Item
+                label="备注（可选）"
+                name="remark"
+                extra="便于识别该映射对应的业务或服务名称，例如 生产 SSH / 家庭 NAS。"
+              >
+                <Input maxLength={120} placeholder="例如：测试环境 MySQL" />
               </Form.Item>
 
               <Form.Item
