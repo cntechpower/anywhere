@@ -131,11 +131,12 @@ func run(_ *cobra.Command, _ []string) error {
 	if err := conf.Init(); err != nil {
 		return err
 	}
+	cfg := conf.Current()
 	s, err := server.New(
-		conf.Conf.ServerId,
-		conf.Conf.MainPort,
-		conf.Conf.User,
-		time.Duration(conf.Conf.ProxyConnIdleTimeoutSeconds)*time.Second,
+		cfg.ServerId,
+		cfg.MainPort,
+		cfg.User,
+		time.Duration(cfg.ProxyConnIdleTimeoutSeconds)*time.Second,
 	)
 	if err != nil {
 		return err
@@ -147,9 +148,9 @@ func run(_ *cobra.Command, _ []string) error {
 	defer cancel()
 
 	tlsConfig, reloadTLS, err := tlsutil.ParseReloadableServerTlsConfig(
-		conf.Conf.AgentSsl.CertFile,
-		conf.Conf.AgentSsl.KeyFile,
-		conf.Conf.AgentSsl.CaFile,
+		cfg.AgentSsl.CertFile,
+		cfg.AgentSsl.KeyFile,
+		cfg.AgentSsl.CaFile,
 	)
 	if err != nil {
 		return err
@@ -178,19 +179,19 @@ loop:
 			newCfg, loadErr := conf.Load()
 			if loadErr != nil {
 				metrics.ConfigReloadsTotal.WithLabelValues("config", "error").Inc()
-				h.Errorf("SIGHUP config reload failed: %v", loadErr)
+				h.Error("SIGHUP config reload failed", "config_file", conf.ConfigFile(), "error", loadErr)
 			} else {
 				conf.SetCurrent(newCfg)
 				s.GetUserValidator().Reload(newCfg.User)
 				metrics.ConfigReloadsTotal.WithLabelValues("config", "ok").Inc()
-				h.Infof("reloaded user/token/key configuration from %s", conf.ConfigFile())
+				h.Info("reloaded user/token/key configuration", "config_file", conf.ConfigFile())
 			}
 			if tlsErr := reloadTLS(); tlsErr != nil {
 				metrics.ConfigReloadsTotal.WithLabelValues("tls", "error").Inc()
-				h.Errorf("SIGHUP TLS certificate reload failed: %v", tlsErr)
+				h.Error("SIGHUP TLS certificate reload failed", "error", tlsErr)
 			} else {
 				metrics.ConfigReloadsTotal.WithLabelValues("tls", "ok").Inc()
-				h.Infof("reloaded server TLS certificate")
+				h.Info("reloaded server TLS certificate")
 			}
 		case <-sigCtx.Done():
 			h.Infof("shutdown signal received")

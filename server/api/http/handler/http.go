@@ -134,7 +134,7 @@ func csrfProtect(c *gin.Context) {
 		if parsed.Host != c.Request.Host {
 			// The Vite dev server runs on another port (same site, different
 			// origin) while CORS is enabled, so allow it explicitly.
-			if conf.Conf.UiConfig.DebugMode && (parsed.Host == "localhost:3000" || parsed.Host == "127.0.0.1:3000") {
+			if cfg := conf.Current(); cfg != nil && cfg.UiConfig != nil && cfg.UiConfig.DebugMode && (parsed.Host == "localhost:3000" || parsed.Host == "127.0.0.1:3000") {
 				c.Next()
 				return
 			}
@@ -149,16 +149,17 @@ func csrfProtect(c *gin.Context) {
 }
 
 func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler, errChan chan error) {
-	if !conf.Conf.UiConfig.IsWebEnable {
+	cfg := conf.Current()
+	if !cfg.UiConfig.IsWebEnable {
 		return
 	}
-	if err := util.CheckAddrValid(conf.Conf.UiConfig.WebAddr); err != nil {
+	if err := util.CheckAddrValid(cfg.UiConfig.WebAddr); err != nil {
 		errChan <- err
 		return
 	}
 	// Set the gin mode before gin.New() so the startup banner is not printed in
 	// release mode.
-	if conf.Conf.UiConfig.DebugMode {
+	if cfg.UiConfig.DebugMode {
 		gin.SetMode(gin.DebugMode)
 	} else {
 		gin.SetMode(gin.ReleaseMode)
@@ -166,33 +167,17 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 	router := gin.New()
 	_ = router.SetTrustedProxies(nil)
 
+	router.Use(tracingAndAccessLogMiddleware())
 	router.Use(metrics.GinMiddleware())
 	router.Use(securityHeaders)
 	router.Use(csrfProtect)
 	router.Use(gin.Recovery())
 
-	if conf.Conf.UiConfig.DebugMode {
-		router.Use(gin.LoggerWithConfig(gin.LoggerConfig{
-			Formatter: func(param gin.LogFormatterParams) string {
-				return fmt.Sprintf("[%s] %s \"%s %s %s %d %s \"%s\" %s\"\n",
-					param.TimeStamp.Format(time.RFC3339),
-					param.ClientIP,
-					param.Method,
-					param.Path,
-					param.Request.Proto,
-					param.StatusCode,
-					param.Latency,
-					param.Request.UserAgent(),
-					param.ErrorMessage,
-				)
-			},
-			Output:    nil,
-			SkipPaths: []string{"/assets"},
-		}))
+	if cfg.UiConfig.DebugMode {
 		router.Use(cors.New(cors.Config{
 			AllowOrigins:     []string{"http://localhost:3000", "http://127.0.0.1:3000"},
 			AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization"},
+			AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "traceparent"},
 			AllowCredentials: true,
 			MaxAge:           12 * time.Hour,
 		}))
@@ -203,12 +188,12 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 		Path:     "/",
 		MaxAge:   sessionMaxAge,
 		HttpOnly: true,
-		Secure:   conf.Conf.UiConfig.EnableTLS,
+		Secure:   cfg.UiConfig.EnableTLS,
 		SameSite: http.SameSiteLaxMode,
 	})
 	router.Use(sessions.Sessions("anywhere", store))
 
-	if conf.Conf.UiConfig.SkipLogin {
+	if cfg.UiConfig.SkipLogin {
 		log.Warnf(log.NewHeader("http"), "ui_config.skip_login is enabled, the management API is NOT authenticated. "+
 			"Never enable this on a public server.")
 	} else {
@@ -245,7 +230,7 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 	a.addAPIRouter(router, restHandler)
 
 	srv := &http.Server{
-		Addr:              conf.Conf.UiConfig.WebAddr,
+		Addr:              cfg.UiConfig.WebAddr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -258,12 +243,12 @@ func (a *API) StartUIAndAPIService(ctx context.Context, restHandler http.Handler
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	if conf.Conf.UiConfig.EnableTLS {
-		if conf.Conf.HttpSSL == nil {
+	if cfg.UiConfig.EnableTLS {
+		if cfg.HttpSSL == nil {
 			errChan <- fmt.Errorf("ui_config.enable_tls is true but http_ssl_config is missing")
 			return
 		}
-		errChan <- srv.ListenAndServeTLS(conf.Conf.HttpSSL.CertFile, conf.Conf.HttpSSL.KeyFile)
+		errChan <- srv.ListenAndServeTLS(cfg.HttpSSL.CertFile, cfg.HttpSSL.KeyFile)
 	} else {
 		errChan <- srv.ListenAndServe()
 	}

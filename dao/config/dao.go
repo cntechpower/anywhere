@@ -8,18 +8,18 @@ import (
 )
 
 func Save(config *model.ProxyConfig) (err error) {
-	err = dao.PersistDB().Save(config).Error
+	err = dao.DefaultStore().DB().Save(config).Error
 	return
 }
 
 func Remove(id uint) (err error) {
-	err = dao.PersistDB().Delete(&model.ProxyConfig{}, "id = ?", id).Error
+	err = dao.DefaultStore().DB().Delete(&model.ProxyConfig{}, "id = ?", id).Error
 	return
 }
 
 // RemoveByKey deletes the row matching the natural key of a proxy config.
 func RemoveByKey(userName, zoneName string, remotePort int, localAddr string) (err error) {
-	err = dao.PersistDB().Where("user_name = ?", userName).
+	err = dao.DefaultStore().DB().Where("user_name = ?", userName).
 		Where("zone_name = ?", zoneName).
 		Where("remote_port = ?", remotePort).
 		Where("local_addr = ?", localAddr).
@@ -30,7 +30,7 @@ func RemoveByKey(userName, zoneName string, remotePort int, localAddr string) (e
 // Update only touches the whitelist columns. It must not use Save with a
 // partially filled struct: Save would insert a new row instead of updating.
 func Update(config *model.ProxyConfig) (err error) {
-	err = dao.PersistDB().Model(&model.ProxyConfig{}).
+	err = dao.DefaultStore().DB().Model(&model.ProxyConfig{}).
 		Where("user_name = ?", config.UserName).
 		Where("zone_name = ?", config.ZoneName).
 		Where("remote_port = ?", config.RemotePort).
@@ -45,7 +45,7 @@ func Update(config *model.ProxyConfig) (err error) {
 // Get returns the stored proxy config for the natural key.
 func Get(userName, zoneName string, remotePort int, localAddr string) (*model.ProxyConfig, error) {
 	cfg := &model.ProxyConfig{}
-	err := dao.PersistDB().Where("user_name = ?", userName).
+	err := dao.DefaultStore().DB().Where("user_name = ?", userName).
 		Where("zone_name = ?", zoneName).
 		Where("remote_port = ?", remotePort).
 		Where("local_addr = ?", localAddr).
@@ -58,7 +58,7 @@ func Get(userName, zoneName string, remotePort int, localAddr string) (*model.Pr
 
 func IsExist(userName, zoneName string, remotePort int) (exist bool, err error) {
 	count := int64(0)
-	err = dao.PersistDB().Model(&model.ProxyConfig{}).Where("user_name=?", userName).
+	err = dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("user_name=?", userName).
 		Where("zone_name=?", zoneName).
 		Where("remote_port=?", remotePort).Count(&count).Error
 	if err != nil {
@@ -88,7 +88,7 @@ func Migrate() (err error) {
 // scanning the whole table for every zone.
 func IteratorByZone(userName, zoneName string, fn func(c *model.ProxyConfig)) (err error) {
 	res := make([]*model.ProxyConfig, 0)
-	err = dao.PersistDB().Where("user_name = ?", userName).
+	err = dao.DefaultStore().DB().Where("user_name = ?", userName).
 		Where("zone_name = ?", zoneName).Find(&res).Error
 	if err != nil {
 		return err
@@ -101,7 +101,7 @@ func IteratorByZone(userName, zoneName string, fn func(c *model.ProxyConfig)) (e
 
 func Iterator(fn func(c *model.ProxyConfig)) (err error) {
 	res := make([]*model.ProxyConfig, 0)
-	err = dao.PersistDB().Find(&res).Error
+	err = dao.DefaultStore().DB().Find(&res).Error
 	if err != nil {
 		return err
 	}
@@ -114,16 +114,16 @@ func Iterator(fn func(c *model.ProxyConfig)) (err error) {
 
 func GetById(id int64) (res *model.ProxyConfig, err error) {
 	res = &model.ProxyConfig{}
-	err = dao.PersistDB().First(res, "id = ?", id).Error
+	err = dao.DefaultStore().DB().First(res, "id = ?", id).Error
 	return
 }
 
 // UpdateRemark updates only the remark column for the given proxy config ID.
 func UpdateRemark(id uint, remark string) error {
-	return dao.PersistDB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("remark", remark).Error
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("remark", remark).Error
 }
 
 // UpdateEnabled updates only the enabled column for the given proxy config ID.
 func UpdateEnabled(id uint, enabled bool) error {
-	return dao.PersistDB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("enabled", enabled).Error
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("enabled", enabled).Error
 }

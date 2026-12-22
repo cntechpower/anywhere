@@ -21,11 +21,11 @@ func TestCleanupOldDenyRecords(t *testing.T) {
 		LocalAddr:  "127.0.0.1:80",
 		IP:         "1.2.3.4",
 	}
-	if err := dao.PersistDB().Create(old).Error; err != nil {
+	if err := dao.DefaultStore().DB().Create(old).Error; err != nil {
 		t.Fatalf("create old: %v", err)
 	}
 	// Backdate the old record beyond 7 days.
-	if err := dao.PersistDB().Model(old).Update("created_at", time.Now().Add(-10*24*time.Hour)).Error; err != nil {
+	if err := dao.DefaultStore().DB().Model(old).Update("created_at", time.Now().Add(-10*24*time.Hour)).Error; err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
 	if err := AddWhiteListDenyIp(8080, "u1", "z1", "127.0.0.1:80", "5.6.7.8"); err != nil {
