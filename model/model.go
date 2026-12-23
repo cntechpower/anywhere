@@ -63,11 +63,19 @@ type ProxyConfig struct {
 	// Enabled controls whether the listener is active. Nil is treated as true
 	// for backward compatibility with older configs/clients.
 	Enabled *bool `json:"enabled" gorm:"default:true"`
+	// PreferP2P controls whether callers/visitors should attempt UDP P2P hole
+	// punching before falling back to the relay path. Defaults to false.
+	PreferP2P *bool `json:"prefer_p2p" gorm:"default:false"`
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when unset).
 func (c *ProxyConfig) IsEnabled() bool {
 	return c == nil || c.Enabled == nil || *c.Enabled
+}
+
+// IsPreferP2P reports whether this proxy rule prefers P2P hole punching (defaults to false).
+func (c *ProxyConfig) IsPreferP2P() bool {
+	return c != nil && c.PreferP2P != nil && *c.PreferP2P
 }
 
 // BoolPtr returns a pointer to v.

@@ -96,3 +96,19 @@ func (s *Server) UpdateProxyConfigRemarkById(id uint, remark string) (*model.Pro
 	}
 	return config.GetById(int64(id))
 }
+
+func (s *Server) SetProxyConfigPreferP2PById(id uint, preferP2P bool) (*model.ProxyConfig, error) {
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigPreferP2P(pc.RemotePort, pc.LocalAddr, preferP2P); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdatePreferP2P(id, preferP2P); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}

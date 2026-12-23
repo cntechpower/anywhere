@@ -127,3 +127,8 @@ func UpdateRemark(id uint, remark string) error {
 func UpdateEnabled(id uint, enabled bool) error {
 	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("enabled", enabled).Error
 }
+
+// UpdatePreferP2P updates only the prefer_p2p column for the given proxy config ID.
+func UpdatePreferP2P(id uint, preferP2P bool) error {
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("prefer_p2p", preferP2P).Error
+}

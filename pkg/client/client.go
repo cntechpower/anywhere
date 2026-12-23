@@ -218,6 +218,9 @@ func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig,
 	if r.Remark != "" {
 		form.Set("remark", r.Remark)
 	}
+	if r.PreferP2P {
+		form.Set("prefer_p2p", "true")
+	}
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/add", form, &out); err != nil {
@@ -236,6 +239,9 @@ func (c *Client) UpdateProxy(ctx context.Context, r UpdateProxyRequest) (*ProxyC
 	form.Set("white_list_ips", r.WhiteListIPs)
 	if r.Remark != "" {
 		form.Set("remark", r.Remark)
+	}
+	if r.PreferP2P != nil {
+		form.Set("prefer_p2p", strconv.FormatBool(*r.PreferP2P))
 	}
 
 	var out ProxyConfig
@@ -264,6 +270,18 @@ func (c *Client) UpdateProxyRemark(ctx context.Context, id int64, remark string)
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/remark", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) SetProxyPreferP2P(ctx context.Context, id int64, preferP2P bool) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("prefer_p2p", strconv.FormatBool(preferP2P))
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/p2p", form, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

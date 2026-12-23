@@ -71,6 +71,10 @@ function isRuleEnabled(record: ProxyConfig): boolean {
   return record.enabled !== false;
 }
 
+function isPreferP2P(record: ProxyConfig): boolean {
+  return record.prefer_p2p === true;
+}
+
 export default function ProxyConfigList() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProxyConfig | null>(null);
@@ -124,6 +128,19 @@ export default function ProxyConfigList() {
         enabled: next,
       });
       message.success(next ? "配置已启用" : "配置已暂停");
+      reload();
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    }
+  };
+
+  const handleToggleP2P = async (record: ProxyConfig, next: boolean) => {
+    try {
+      await apiPostForm(apis.proxyConfigP2PApi, {
+        id: record.id,
+        prefer_p2p: next,
+      });
+      message.success(next ? "已开启 P2P 打洞优先" : "已关闭 P2P 打洞优先");
       reload();
     } catch (err) {
       message.error(apiErrorMessage(err));
@@ -200,6 +217,24 @@ export default function ProxyConfigList() {
           checkedChildren="启用"
           unCheckedChildren="暂停"
           onChange={(checked) => handleToggle(record, checked)}
+        />
+      ),
+    },
+    {
+      title: (
+        <Tooltip title="开启后优先尝试 UDP P2P 打洞直连，失败自动回退中转（默认关闭）">
+          <span>P2P 优先</span>
+        </Tooltip>
+      ),
+      key: "prefer_p2p",
+      width: 100,
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={isPreferP2P(record)}
+          checkedChildren="优先"
+          unCheckedChildren="中转"
+          onChange={(checked) => handleToggleP2P(record, checked)}
         />
       ),
     },

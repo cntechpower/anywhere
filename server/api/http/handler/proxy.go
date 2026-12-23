@@ -33,6 +33,7 @@ type ProxyConfigView struct {
 	ProxyConnectRejectCount         int64  `json:"proxy_connect_reject_count"`
 	Remark                          string `json:"remark"`
 	Enabled                         bool   `json:"enabled"`
+	PreferP2P                       bool   `json:"prefer_p2p"`
 }
 
 func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
@@ -51,6 +52,7 @@ func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
 		ProxyConnectRejectCount:         int64(p.ProxyConnectRejectCount),
 		Remark:                          p.Remark,
 		Enabled:                         p.IsEnabled(),
+		PreferP2P:                       p.IsPreferP2P(),
 	}
 }
 
@@ -133,6 +135,37 @@ func (a *API) UpdateProxyRemarkJSON(c *gin.Context) {
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
+func (a *API) SetProxyPreferP2PJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	preferP2P, err := strconv.ParseBool(strings.TrimSpace(c.PostForm("prefer_p2p")))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid prefer_p2p value"})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	updated, err := a.server.SetProxyConfigPreferP2PById(id, preferP2P)
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, toProxyConfigView(updated))
+}
+
 func (a *API) ListProxyV1(r *http.Request) ([]*models.ProxyConfig, error) {
 	res := make([]*models.ProxyConfig, 0)
 	scoped, restricted := a.scopedUser(r)
@@ -162,6 +195,13 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 		if remark := strings.TrimSpace(params.HTTPRequest.FormValue("remark")); remark != "" {
 			if updated, rerr := a.server.UpdateProxyConfigRemarkById(cfg.ID, remark); rerr == nil {
 				cfg = updated
+			}
+		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("prefer_p2p")); raw != "" {
+			if prefer, perr := strconv.ParseBool(raw); perr == nil {
+				if updated, rerr := a.server.SetProxyConfigPreferP2PById(cfg.ID, prefer); rerr == nil {
+					cfg = updated
+				}
 			}
 		}
 	}
@@ -200,6 +240,13 @@ func (a *API) UpdateProxyConfigV1(params v1.PostV1ProxyUpdateParams) (*models.Pr
 		if remark := strings.TrimSpace(params.HTTPRequest.FormValue("remark")); remark != "" {
 			if updated, rerr := a.server.UpdateProxyConfigRemarkById(cfg.ID, remark); rerr == nil {
 				cfg = updated
+			}
+		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("prefer_p2p")); raw != "" {
+			if prefer, perr := strconv.ParseBool(raw); perr == nil {
+				if updated, rerr := a.server.SetProxyConfigPreferP2PById(cfg.ID, prefer); rerr == nil {
+					cfg = updated
+				}
 			}
 		}
 	}
