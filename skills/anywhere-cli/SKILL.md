@@ -90,12 +90,20 @@ Preview destructive or state-changing actions with `--dry-run` first when approp
 
 ```bash
 # Create a TCP or UDP proxy (auto-infers --user from auth whoami)
-anywherectl proxy add --zone asia-shanghai --port 8080 --target 127.0.0.1:80
+anywherectl proxy add --zone asia-shanghai --port 8080 --target 127.0.0.1:80 --remark "web app"
 anywherectl proxy add --zone home --port 51820 --target 10.0.0.2:51820 --protocol udp --allow-my-ip
 anywherectl proxy add --zone home --port 2222 --target 10.0.0.5:22 --whitelist "203.0.113.10/32" --if-not-exists
 
-# Update whitelist on an existing proxy
-anywherectl proxy update --zone home --port 2222 --target 10.0.0.5:22 --whitelist-enable=true --whitelist "203.0.113.10/32" --allow-my-ip
+# Update whitelist (and optional remark) on an existing proxy
+anywherectl proxy update --zone home --port 2222 --target 10.0.0.5:22 --whitelist-enable=true --whitelist "203.0.113.10/32" --allow-my-ip --remark "office ssh"
+
+# Enable or pause a proxy rule by ID or remote port
+anywherectl proxy toggle 12 --enabled=false
+anywherectl proxy toggle --port 8080 --enabled=true
+
+# Set or clear the remark for a proxy rule
+anywherectl proxy remark 12 --remark "home VNC"
+anywherectl proxy remark --port 8080 --remark ""
 
 # Delete a proxy by ID or by remote port
 anywherectl proxy delete 12

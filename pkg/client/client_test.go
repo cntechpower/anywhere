@@ -24,6 +24,19 @@ func TestClientBearerAuthAndEndpoints(t *testing.T) {
 			_ = json.NewEncoder(w).Encode([]ProxyConfig{{ID: 7, UserName: "admin", ZoneName: "z1", RemotePort: 8080, LocalAddr: "127.0.0.1:80"}})
 		case "/api/v1/support/ip":
 			_ = json.NewEncoder(w).Encode("203.0.113.5")
+		case "/api/v1/proxy/toggle":
+			if err := r.ParseForm(); err != nil || r.FormValue("id") != "7" || r.FormValue("enabled") != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			disabled := false
+			_ = json.NewEncoder(w).Encode(ProxyConfig{ID: 7, UserName: "admin", ZoneName: "z1", RemotePort: 8080, LocalAddr: "127.0.0.1:80", Enabled: &disabled})
+		case "/api/v1/proxy/remark":
+			if err := r.ParseForm(); err != nil || r.FormValue("id") != "7" || r.FormValue("remark") != "home vnc" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(ProxyConfig{ID: 7, UserName: "admin", ZoneName: "z1", RemotePort: 8080, LocalAddr: "127.0.0.1:80", Remark: "home vnc"})
 		case "/api/v1/proxy/delete":
 			if err := r.ParseForm(); err != nil || r.FormValue("id") != "7" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -54,6 +67,14 @@ func TestClientBearerAuthAndEndpoints(t *testing.T) {
 	ip, err := c.SupportIP(ctx)
 	if err != nil || ip != "203.0.113.5" {
 		t.Fatalf("SupportIP = (%q, %v)", ip, err)
+	}
+	toggled, err := c.ToggleProxy(ctx, 7, false)
+	if err != nil || toggled.IsEnabled() {
+		t.Fatalf("ToggleProxy = (%+v, %v)", toggled, err)
+	}
+	remarked, err := c.UpdateProxyRemark(ctx, 7, "home vnc")
+	if err != nil || remarked.Remark != "home vnc" {
+		t.Fatalf("UpdateProxyRemark = (%+v, %v)", remarked, err)
 	}
 	if err := c.DeleteProxy(ctx, 7); err != nil {
 		t.Fatalf("DeleteProxy: %v", err)

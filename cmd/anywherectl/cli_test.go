@@ -15,7 +15,7 @@ import (
 )
 
 func TestCLICommandsAndDiagnose(t *testing.T) {
-	var deletedID string
+	var deletedID, toggledID, toggledVal, remarkedID, remarkedVal string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok-123" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -41,6 +41,17 @@ func TestCLICommandsAndDiagnose(t *testing.T) {
 			})
 		case "/api/v1/support/ip":
 			_ = json.NewEncoder(w).Encode("198.51.100.7")
+		case "/api/v1/proxy/toggle":
+			_ = r.ParseForm()
+			toggledID = r.FormValue("id")
+			toggledVal = r.FormValue("enabled")
+			enabled := toggledVal == "true"
+			_ = json.NewEncoder(w).Encode(client.ProxyConfig{ID: 11, Enabled: &enabled})
+		case "/api/v1/proxy/remark":
+			_ = r.ParseForm()
+			remarkedID = r.FormValue("id")
+			remarkedVal = r.FormValue("remark")
+			_ = json.NewEncoder(w).Encode(client.ProxyConfig{ID: 11, Remark: remarkedVal})
 		case "/api/v1/proxy/delete":
 			_ = r.ParseForm()
 			deletedID = r.FormValue("id")
@@ -100,6 +111,26 @@ func TestCLICommandsAndDiagnose(t *testing.T) {
 	}
 	if !bytes.Contains(out.Bytes(), []byte("198.51.100.7/32")) {
 		t.Fatalf("expected caller IP CIDR in dry-run output, got: %s", out.String())
+	}
+
+	// 4b. proxy toggle & remark resolve ID 11 by --port.
+	out.Reset()
+	root, _ = newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"proxy", "toggle", "--port", "8080", "--enabled=false"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("proxy toggle --port failed: %v", err)
+	}
+	if toggledID != "11" || toggledVal != "false" {
+		t.Fatalf("toggle got id=%q enabled=%q, want 11/false", toggledID, toggledVal)
+	}
+	out.Reset()
+	root, _ = newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"proxy", "remark", "--port", "8080", "--remark", "dev api"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("proxy remark --port failed: %v", err)
+	}
+	if remarkedID != "11" || remarkedVal != "dev api" {
+		t.Fatalf("remark got id=%q remark=%q, want 11/dev api", remarkedID, remarkedVal)
 	}
 
 	// 5. proxy delete --port 8080 resolves ID 11 and deletes it.

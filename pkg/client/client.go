@@ -215,6 +215,9 @@ func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig,
 		listenType = "tcp"
 	}
 	form.Set("listen_type", listenType)
+	if r.Remark != "" {
+		form.Set("remark", r.Remark)
+	}
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/add", form, &out); err != nil {
@@ -231,9 +234,36 @@ func (c *Client) UpdateProxy(ctx context.Context, r UpdateProxyRequest) (*ProxyC
 	form.Set("local_addr", r.LocalAddr)
 	form.Set("white_list_enable", strconv.FormatBool(r.WhiteListEnable))
 	form.Set("white_list_ips", r.WhiteListIPs)
+	if r.Remark != "" {
+		form.Set("remark", r.Remark)
+	}
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/update", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) ToggleProxy(ctx context.Context, id int64, enabled bool) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("enabled", strconv.FormatBool(enabled))
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/toggle", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateProxyRemark(ctx context.Context, id int64, remark string) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("remark", remark)
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/remark", form, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
