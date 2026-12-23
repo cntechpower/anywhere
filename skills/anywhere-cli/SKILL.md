@@ -110,7 +110,11 @@ anywherectl proxy p2p 12 --enabled=true
 anywherectl proxy p2p --port 8080 --enabled=false
 
 # Connect locally via encrypted P2P hole punching (falls back to relay automatically)
-anywherectl connect --port 15900 --listen 127.0.0.1:5900
+# Requires:
+#   - server started with --p2p-port <udp-port> --p2p-public-addr <server-ip>:<udp-port>
+#   - proxy rule has prefer_p2p=true and caller IP passes the rule's whitelist before a token is issued
+#   - read-write Ed25519 key / token / cookie (POST /api/v1/proxy/p2p/dial)
+anywherectl connect --port 15900 --listen 127.0.0.1:5900 [--fallback=true|false] [--timeout 5s]
 
 # Delete a proxy by ID or by remote port
 anywherectl proxy delete 12

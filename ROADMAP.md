@@ -48,7 +48,12 @@
 - `pkg/client` 与 `anywherectl` 补齐 `proxy toggle`、`proxy remark` 子命令、`--remark` 参数以及 `proxy list` 状态/备注列，并同步 [skills/anywhere-cli/SKILL.md](skills/anywhere-cli/SKILL.md)。
 - 日志与可维护性收口：在 `internal/log` 新增原生结构化 `Debug`/`Info`/`Warn`/`Error` 方法；将 `internal/tracing`（W3C `traceparent`）接入 Gin HTTP 中间件与结构化访问日志；在 Server / Zone / SIGHUP 关键路径附带结构化字段；将内部 `dao.PersistDB()` 与 `conf.Conf` 引用迁至 `dao.DefaultStore().DB()` 与 `conf.Current()`。
 
+### 10. 端到端 UDP P2P 打洞与网络排查 Skill（PR #90–#92）
+- 新增 [skills/anywhere-net-diag/SKILL.md](skills/anywhere-net-diag/SKILL.md) 网络速度与限速分层排查指南。
+- 新增零外部依赖 `pkg/p2p` 包：内置 `AWP2` UDP 协议与 Rendezvous 协调器（`--p2p-port` / `--p2p-public-addr`，无需外部 STUN）、并发打洞握手，以及基于 **ChaCha20-Poly1305 AEAD** 的可靠字节流 `SecureStream`（防伪造、支持认证后 IP 漂移）。
+- 全栈新增路由级开关 `prefer_p2p`（默认 `false`）：`model` / `dao/config` / `POST /api/v1/proxy/p2p` / `POST /api/v1/proxy/p2p/dial`（签发 token 前强制校验白名单）、Web 控制台「P2P 优先」开关、`anywherectl proxy p2p`、`agent` 自动响应打洞与 `anywherectl connect`（失败自动回退中转）。
+
 ---
 
 ## 状态
-- P0、P1、P2、P3 基础能力及 `v2.2.0` 运维/CLI 体验增强均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
+- P0、P1、P2、P3 基础能力、`v2.2.0` 运维/CLI 体验增强及端到端 UDP P2P 打洞能力均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
