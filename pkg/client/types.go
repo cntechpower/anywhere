@@ -40,6 +40,13 @@ type ProxyConfig struct {
 	NetworkFlowRemoteToLocalInBytes int64  `json:"network_flow_remote_to_local_in_bytes"`
 	ProxyConnectCount               int64  `json:"proxy_connect_count"`
 	ProxyConnectRejectCount         int64  `json:"proxy_connect_reject_count"`
+	Remark                          string `json:"remark,omitempty"`
+	Enabled                         *bool  `json:"enabled,omitempty"`
+}
+
+// IsEnabled reports whether the proxy rule is enabled (defaults to true when omitted by older servers).
+func (p ProxyConfig) IsEnabled() bool {
+	return p.Enabled == nil || *p.Enabled
 }
 
 // AddProxyRequest holds parameters for POST /api/v1/proxy/add.
@@ -51,6 +58,7 @@ type AddProxyRequest struct {
 	WhiteListEnable bool
 	WhiteListIPs    string
 	ListenType      string
+	Remark          string
 }
 
 // UpdateProxyRequest holds parameters for POST /api/v1/proxy/update.
@@ -61,6 +69,7 @@ type UpdateProxyRequest struct {
 	LocalAddr       string
 	WhiteListEnable bool
 	WhiteListIPs    string
+	Remark          string
 }
 
 // Summary represents /api/v1/summary.

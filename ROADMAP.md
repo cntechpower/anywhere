@@ -43,7 +43,12 @@
 - 升级 `react-router-dom` 至 `v7`（生产依赖 `npm audit --omit=dev` **0 漏洞**）；实现 TCP 长连接实时字节打点（`conn.JoinConnWithOptions`）与 Agent 心跳 RTT 回报（`anywhere_agent_heartbeat_rtt_seconds`）。
 - 落地可注入 `dao.Store`、`conf.Current()` 原子快照与 `JwtSecretE()`、零重依赖 W3C `traceparent` 追踪包 `internal/tracing`，以及 [docs/ha-control-plane.md](docs/ha-control-plane.md) 高可用控制面参考指南。
 
+### 9. 规则管理、结构化日志与链路追踪（`v2.2.0`，PR #87–#89）
+- 新增代理规则备注（`Remark`）与一键启停开关（`Enabled`）：支持 `GET /api/v1/proxy/list` 视图、`POST /api/v1/proxy/toggle`、`POST /api/v1/proxy/remark`、Web 控制台备注编辑/搜索与启用开关。
+- `pkg/client` 与 `anywherectl` 补齐 `proxy toggle`、`proxy remark` 子命令、`--remark` 参数以及 `proxy list` 状态/备注列，并同步 [skills/anywhere-cli/SKILL.md](skills/anywhere-cli/SKILL.md)。
+- 日志与可维护性收口：在 `internal/log` 新增原生结构化 `Debug`/`Info`/`Warn`/`Error` 方法；将 `internal/tracing`（W3C `traceparent`）接入 Gin HTTP 中间件与结构化访问日志；在 Server / Zone / SIGHUP 关键路径附带结构化字段；将内部 `dao.PersistDB()` 与 `conf.Conf` 引用迁至 `dao.DefaultStore().DB()` 与 `conf.Current()`。
+
 ---
 
 ## 状态
-- P0、P1、P2 及 P3 基础能力均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
+- P0、P1、P2、P3 基础能力及 `v2.2.0` 运维/CLI 体验增强均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。

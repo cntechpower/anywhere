@@ -607,25 +607,31 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				if p.IsWhitelistOn {
 					wl = "on (" + p.WhitelistIps + ")"
 				}
+				status := "enabled"
+				if !p.IsEnabled() {
+					status = "paused"
+				}
 				rows = append(rows, []string{
 					strconv.FormatInt(p.ID, 10),
 					p.UserName + "/" + p.ZoneName,
 					strings.ToUpper(proto),
 					strconv.FormatInt(p.RemotePort, 10),
 					p.LocalAddr,
+					status,
 					wl,
 					strconv.FormatInt(p.ProxyConnectCount, 10),
 					strconv.FormatInt(p.ProxyConnectRejectCount, 10),
+					p.Remark,
 				})
 			}
-			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "WHITELIST", "CONNS", "REJECTS"}, rows)
+			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
 		},
 	}
 	listCmd.Flags().StringVarP(&listZone, "zone", "z", "", "Filter by zone name")
 	listCmd.Flags().IntVarP(&listPort, "port", "p", 0, "Filter by remote port")
 	listCmd.Flags().StringVar(&listProto, "protocol", "", "Filter by protocol (tcp|udp)")
 
-	var addUser, addZone, addTarget, addProto, addWL string
+	var addUser, addZone, addTarget, addProto, addWL, addRemark string
 	var addPort int
 	var addWLEnable, addAllowMyIP, addIfNotExists, addDryRun bool
 	addCmd := &cobra.Command{
@@ -664,6 +670,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				WhiteListEnable: wlOn,
 				WhiteListIPs:    wl,
 				ListenType:      addProto,
+				Remark:          addRemark,
 			}
 			if addDryRun {
 				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_add", "request": req})
@@ -702,11 +709,12 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	addCmd.Flags().StringVar(&addProto, "protocol", "tcp", "Protocol: tcp or udp")
 	addCmd.Flags().BoolVar(&addWLEnable, "whitelist-enable", false, "Enable IP whitelist")
 	addCmd.Flags().StringVar(&addWL, "whitelist", "", "Comma-separated allowed CIDRs (implies --whitelist-enable)")
+	addCmd.Flags().StringVar(&addRemark, "remark", "", "Optional note/description for this proxy rule")
 	addCmd.Flags().BoolVar(&addAllowMyIP, "allow-my-ip", false, "Automatically append caller's public IP CIDR to whitelist")
 	addCmd.Flags().BoolVar(&addIfNotExists, "if-not-exists", false, "Return existing proxy instead of failing when already configured")
 	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "Preview request without applying")
 
-	var updUser, updZone, updTarget, updWL string
+	var updUser, updZone, updTarget, updWL, updRemark string
 	var updPort int
 	var updWLEnable, updAllowMyIP, updDryRun bool
 	updateCmd := &cobra.Command{
@@ -739,6 +747,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				LocalAddr:       updTarget,
 				WhiteListEnable: updWLEnable,
 				WhiteListIPs:    wl,
+				Remark:          updRemark,
 			}
 			if updDryRun {
 				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_update", "request": req})
@@ -760,8 +769,86 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	updateCmd.Flags().StringVarP(&updTarget, "target", "t", "", "Internal target host:port (required)")
 	updateCmd.Flags().BoolVar(&updWLEnable, "whitelist-enable", false, "Enable or disable IP whitelist")
 	updateCmd.Flags().StringVar(&updWL, "whitelist", "", "Comma-separated allowed CIDRs")
+	updateCmd.Flags().StringVar(&updRemark, "remark", "", "Optional note/description for this proxy rule")
 	updateCmd.Flags().BoolVar(&updAllowMyIP, "allow-my-ip", false, "Append caller's public IP CIDR to whitelist")
 	updateCmd.Flags().BoolVar(&updDryRun, "dry-run", false, "Preview request without applying")
+
+	var togglePort int
+	var toggleEnabled, toggleDryRun bool
+	toggleCmd := &cobra.Command{
+		Use:     "toggle [id]",
+		Short:   "Enable or pause a proxy rule by ID or --port",
+		Example: "  anywherectl proxy toggle 12 --enabled=false\n  anywherectl proxy toggle --port 8080 --enabled=true",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("enabled") {
+				return errUsage("--enabled=true|false is required")
+			}
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			id, err := resolveProxyID(cmd.Context(), c, args, togglePort)
+			if err != nil {
+				return err
+			}
+			if toggleDryRun {
+				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_toggle", "id": id, "enabled": toggleEnabled})
+			}
+			updated, err := c.ToggleProxy(cmd.Context(), id, toggleEnabled)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, updated)
+			}
+			state := "enabled"
+			if !updated.IsEnabled() {
+				state = "paused"
+			}
+			_, err = fmt.Fprintf(a.out, "Proxy #%d is now %s\n", updated.ID, state)
+			return err
+		},
+	}
+	toggleCmd.Flags().IntVarP(&togglePort, "port", "p", 0, "Resolve proxy ID by remote port")
+	toggleCmd.Flags().BoolVar(&toggleEnabled, "enabled", true, "Set rule state: true (enabled) or false (paused)")
+	toggleCmd.Flags().BoolVar(&toggleDryRun, "dry-run", false, "Preview toggle without applying")
+
+	var remarkPort int
+	var remarkText string
+	var remarkDryRun bool
+	remarkCmd := &cobra.Command{
+		Use:     "remark [id]",
+		Short:   "Set or clear the remark for a proxy rule by ID or --port",
+		Example: "  anywherectl proxy remark 12 --remark \"home VNC\"\n  anywherectl proxy remark --port 8080 --remark \"dev api\"",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("remark") {
+				return errUsage("--remark is required (use --remark=\"\" to clear)")
+			}
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			id, err := resolveProxyID(cmd.Context(), c, args, remarkPort)
+			if err != nil {
+				return err
+			}
+			if remarkDryRun {
+				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_remark", "id": id, "remark": remarkText})
+			}
+			updated, err := c.UpdateProxyRemark(cmd.Context(), id, remarkText)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, updated)
+			}
+			_, err = fmt.Fprintf(a.out, "Updated remark for proxy #%d: %q\n", updated.ID, updated.Remark)
+			return err
+		},
+	}
+	remarkCmd.Flags().IntVarP(&remarkPort, "port", "p", 0, "Resolve proxy ID by remote port")
+	remarkCmd.Flags().StringVar(&remarkText, "remark", "", "Remark text (empty string clears it)")
+	remarkCmd.Flags().BoolVar(&remarkDryRun, "dry-run", false, "Preview remark update without applying")
 
 	var delPort int
 	var delDryRun bool
@@ -774,32 +861,9 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var id int64
-			if len(args) > 0 {
-				id, err = strconv.ParseInt(args[0], 10, 64)
-				if err != nil || id <= 0 {
-					return errUsage("invalid proxy id %q", args[0])
-				}
-			} else if delPort > 0 {
-				proxies, err := c.ListProxies(cmd.Context())
-				if err != nil {
-					return err
-				}
-				var matches []client.ProxyConfig
-				for _, p := range proxies {
-					if int(p.RemotePort) == delPort {
-						matches = append(matches, p)
-					}
-				}
-				if len(matches) == 0 {
-					return &client.APIError{StatusCode: 404, Message: fmt.Sprintf("no proxy found for port %d", delPort)}
-				}
-				if len(matches) > 1 {
-					return errUsage("multiple proxies match port %d; specify proxy ID explicitly", delPort)
-				}
-				id = matches[0].ID
-			} else {
-				return errUsage("provide proxy <id> or --port")
+			id, err := resolveProxyID(cmd.Context(), c, args, delPort)
+			if err != nil {
+				return err
 			}
 
 			if delDryRun {
@@ -818,8 +882,38 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	deleteCmd.Flags().IntVarP(&delPort, "port", "p", 0, "Resolve proxy ID by remote port")
 	deleteCmd.Flags().BoolVar(&delDryRun, "dry-run", false, "Preview deletion without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, deleteCmd)
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, deleteCmd)
 	return cmd
+}
+
+func resolveProxyID(ctx context.Context, c *client.Client, args []string, port int) (int64, error) {
+	if len(args) > 0 {
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || id <= 0 {
+			return 0, errUsage("invalid proxy id %q", args[0])
+		}
+		return id, nil
+	}
+	if port <= 0 {
+		return 0, errUsage("provide proxy <id> or --port")
+	}
+	proxies, err := c.ListProxies(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var matches []client.ProxyConfig
+	for _, p := range proxies {
+		if int(p.RemotePort) == port {
+			matches = append(matches, p)
+		}
+	}
+	if len(matches) == 0 {
+		return 0, &client.APIError{StatusCode: 404, Message: fmt.Sprintf("no proxy found for port %d", port)}
+	}
+	if len(matches) > 1 {
+		return 0, errUsage("multiple proxies match port %d; specify proxy ID explicitly", port)
+	}
+	return matches[0].ID, nil
 }
 
 // ---- conn ----
