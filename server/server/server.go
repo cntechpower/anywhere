@@ -43,6 +43,10 @@ type Server struct {
 	// idleTimeout closes proxied TCP connections that stay idle for too long.
 	// Zero disables the timeout.
 	idleTimeout time.Duration
+
+	// p2pRendezvousAddr is the advertised UDP host:port for P2P hole punching.
+	p2pMu             sync.RWMutex
+	p2pRendezvousAddr string
 }
 
 // New builds a server instance. There is no package level singleton: callers

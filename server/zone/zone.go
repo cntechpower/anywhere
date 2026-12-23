@@ -47,6 +47,7 @@ type IZone interface {
 
 	PutProxyConnection(ctx context.Context, fromAgentId, localAddr, token string, c net.Conn) error
 	HandleUDPResponse(msg *model.UDPDataMsg)
+	RequestP2PPunch(ctx context.Context, remotePort int, localAddr, clientIP string, msg *model.P2PPunchReqMsg) error
 
 	FlushStats()
 	CleanupAgents(timeout time.Duration)
@@ -264,6 +265,26 @@ func (z *Zone) SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP
 	}
 	p.updatePreferP2P(preferP2P)
 	return nil
+}
+
+// RequestP2PPunch enforces the rule's IP whitelist against clientIP before
+// sending the one-time punch signal to an online agent.
+func (z *Zone) RequestP2PPunch(ctx context.Context, remotePort int, localAddr, clientIP string, msg *model.P2PPunchReqMsg) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	if !p.acl.IpInWhiteList(ctx, clientIP) {
+		return fmt.Errorf("%w: client ip %s rejected by whitelist", model.ErrForbidden, clientIP)
+	}
+	a := z.chooseAgent()
+	if a == nil {
+		return fmt.Errorf("%w: %v", model.ErrConflict, errNoHealthyAgent)
+	}
+	return a.SendP2PPunchReq(msg)
 }
 
 func (z *Zone) RemoveProxyConfig(remotePort int, localAddr string) error {

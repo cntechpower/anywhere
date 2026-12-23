@@ -112,3 +112,12 @@ type WhitelistDeny struct {
 	IP        string `json:"ip"`
 	Ctime     int64  `json:"ctime"`
 }
+
+// P2PDialResponse is returned by POST /api/v1/proxy/p2p/dial.
+type P2PDialResponse struct {
+	Token          string `json:"token"`
+	SessionKey     string `json:"session_key"`
+	RendezvousAddr string `json:"rendezvous_addr"`
+	LocalAddr      string `json:"local_addr"`
+	RemotePort     int    `json:"remote_port"`
+}

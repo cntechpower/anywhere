@@ -181,6 +181,13 @@ loop:
 				continue
 			}
 			a.udp.Handle(m)
+		case model.PkgP2PPunchReq:
+			m, err := model.ParseP2PPunchReqMsg(msg.Message)
+			if err != nil {
+				h.Warn("corrupted p2p punch req", "error", err)
+				continue
+			}
+			go a.handleP2PPunchReq(m)
 		default:
 			h.Errorf("unknown message type %s", msg.ReqType)
 		}

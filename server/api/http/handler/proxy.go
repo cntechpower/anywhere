@@ -166,6 +166,32 @@ func (a *API) SetProxyPreferP2PJSON(c *gin.Context) {
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
+func (a *API) DialProxyP2PJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	msg, err := a.server.RequestP2PPunchById(c.Request.Context(), id, c.ClientIP())
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, msg)
+}
+
 func (a *API) ListProxyV1(r *http.Request) ([]*models.ProxyConfig, error) {
 	res := make([]*models.ProxyConfig, 0)
 	scoped, restricted := a.scopedUser(r)

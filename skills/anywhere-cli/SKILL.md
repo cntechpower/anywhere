@@ -109,6 +109,9 @@ anywherectl proxy remark --port 8080 --remark ""
 anywherectl proxy p2p 12 --enabled=true
 anywherectl proxy p2p --port 8080 --enabled=false
 
+# Connect locally via encrypted P2P hole punching (falls back to relay automatically)
+anywherectl connect --port 15900 --listen 127.0.0.1:5900
+
 # Delete a proxy by ID or by remote port
 anywherectl proxy delete 12
 anywherectl proxy delete --port 8080
