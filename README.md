@@ -17,6 +17,7 @@ Anywhere 是一个面向生产环境的高性能 TCP/UDP 内网穿透工具（�
 - **高性能穿透数据面**
   - 支持 **TCP / UDP** 穿透，默认启用多连接 `yamux` 多路复用（`--mux-conns`，4MiB 流窗口、`CloseWrite` 半关闭）及专用二进制 UDP 流，大幅降低高延迟链路建连开销与抖动。
   - 恢复内核 TCP 自动调优与 4MiB UDP 缓冲区，配合 `sync.Pool` 复用、`sync.Map` O(1) UDP 会话路由与零分配 CIDR 白名单校验。
+  - 支持可选 **UDP P2P 打洞直连**（内置零依赖 Rendezvous 协调器 `--p2p-port` / `--p2p-public-addr`、每连接一次性 token 与 **ChaCha20-Poly1305 AEAD** 加密可靠流，防伪造且支持 IP 漂移）；每条路由独立开关 `prefer_p2p`（默认关闭），失败自动回退中转。
 - **多可用区高可用**
   - 同一可用区（Zone）内可同时运行多个 Agent，单节点故障自动无感切换；Agent 重连时动态重新解析服务端域名。
   - 支持离线 Zone 持久化恢复，`anywhered` 重启后未上线可用区的规则依然可见且可管理。
@@ -118,6 +119,11 @@ export ANYWHERE_AGENT_PASSWORD="$PASSWORD"
 # 诊断与资源管理
 ./bin/anywherectl diagnose
 ./bin/anywherectl agent list
+
+# 可选：开启单条规则 P2P 打洞优先，并用 visitor 端加密直连（失败自动回退中转）
+# 服务端需额外带 --p2p-port 1112 --p2p-public-addr <server-ip>:1112 启动
+./bin/anywherectl proxy p2p --port 15900 --enabled=true
+./bin/anywherectl connect --port 15900 --listen 127.0.0.1:5900
 ./bin/anywherectl proxy list
 ```
 

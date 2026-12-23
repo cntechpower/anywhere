@@ -49,6 +49,7 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 | Server-Agent | gRPC-like TCP over mTLS | 1111 |
 | REST API | HTTP(S) | 1114 (`/api` prefix) |
 | Management gRPC | mTLS, loopback | 1113 |
+| P2P Rendezvous | UDP (opt-in `--p2p-port`) | disabled (`0`) |
 | Agent admin gRPC | plaintext, loopback only | 1110 |
 
 ## Architecture
@@ -103,11 +104,11 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - `ssl_config` (agent facing) and `http_ssl_config` (web UI) point at certificate files.
 - `user_config.users[]`: `user_name`, `user_password` **or** `user_password_hash`, `otp_enable`,
   `otp_code`.
-- Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`. Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
+- Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`, `--p2p-port` (optional built-in UDP rendezvous coordinator), `--p2p-public-addr` (advertised UDP `host:port`). Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
 - Agent flags: `--server-ip/-s`, `--server-port/-p`, `--zone-name/-z`, `--agent-id/-i`,
   `--user/-u`, `--pass` (or `ANYWHERE_AGENT_PASSWORD` env), `--cert`, `--key`, `--ca`, `--tls-server-name`, `--tls-insecure`,
   `--grpc-address`, `--mux-conns`, `--log-level`, `--log-format`, `--pprof-addr`. Agent re-resolves server DNS on every reconnect.
-- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, and `diagnose`).
+- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, `proxy toggle/remark/p2p`, `connect` with AEAD-encrypted P2P + relay fallback, and `diagnose`).
 
 ## Frontend
 
