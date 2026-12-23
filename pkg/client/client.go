@@ -287,6 +287,19 @@ func (c *Client) SetProxyPreferP2P(ctx context.Context, id int64, preferP2P bool
 	return &out, nil
 }
 
+// DialP2P requests a one-time P2P hole-punching token and ephemeral session key
+// for the given proxy rule ID.
+func (c *Client) DialP2P(ctx context.Context, id int64) (*P2PDialResponse, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+
+	var out P2PDialResponse
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/p2p/dial", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) DeleteProxy(ctx context.Context, id int64) error {
 	form := url.Values{}
 	form.Set("id", strconv.FormatInt(id, 10))

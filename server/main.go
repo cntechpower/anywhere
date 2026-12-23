@@ -41,8 +41,9 @@ var (
 	configFile string
 	dataDir    string
 	staticDir  string
-	pprofAddr  string
-	p2pPort    int
+	pprofAddr     string
+	p2pPort       int
+	p2pPublicAddr string
 )
 
 func main() {
@@ -82,6 +83,7 @@ func main() {
 	startCmd.Flags().StringVar(&staticDir, "static-dir", "./static", "directory containing built web UI assets")
 	startCmd.Flags().StringVar(&pprofAddr, "pprof-addr", "", "optional listen address for net/http/pprof (e.g. 127.0.0.1:6060)")
 	startCmd.Flags().IntVar(&p2pPort, "p2p-port", 0, "optional UDP port for built-in P2P hole-punching rendezvous coordinator (0 disables)")
+	startCmd.Flags().StringVar(&p2pPublicAddr, "p2p-public-addr", "", "advertised UDP host:port for P2P rendezvous (e.g. 203.0.113.10:1112)")
 
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(cmd.Agent())
@@ -179,8 +181,13 @@ func run(_ *cobra.Command, _ []string) error {
 		if rvErr != nil {
 			return rvErr
 		}
+		advertised := p2pPublicAddr
+		if advertised == "" {
+			advertised = fmt.Sprintf("127.0.0.1:%d", p2pPort)
+		}
+		s.SetP2PRendezvousAddr(advertised)
 		go func() {
-			h.Info("p2p rendezvous server listening", "port", p2pPort)
+			h.Info("p2p rendezvous server listening", "port", p2pPort, "advertised", advertised)
 			if err := rvSrv.Serve(ctx); err != nil {
 				h.Error("p2p rendezvous server error", "error", err)
 			}

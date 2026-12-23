@@ -18,6 +18,7 @@ const (
 	PkgUDPData             ReqType = "6"
 	PkgUDPDataResp         ReqType = "7"
 	PkgMuxRegister         ReqType = "8"
+	PkgP2PPunchReq         ReqType = "9"
 )
 
 type MuxRegisterMsg struct {
@@ -223,6 +224,34 @@ func NewUDPDataRespMsg(sessionID uint32, localAddr string, data []byte) *Request
 
 func ParseUDPDataMsg(data []byte) (*UDPDataMsg, error) {
 	msg := &UDPDataMsg{}
+	if err := json.Unmarshal(data, msg); err != nil {
+		return nil, err
+	}
+	return msg, nil
+}
+
+// P2PPunchReqMsg instructs an agent to join a UDP rendezvous pairing and punch
+// an AEAD-encrypted direct tunnel to a visitor, then bridge it to LocalAddr.
+type P2PPunchReqMsg struct {
+	Token          string `json:"token"`
+	SessionKey     string `json:"session_key"` // base64 32-byte ChaCha20-Poly1305 key
+	RendezvousAddr string `json:"rendezvous_addr"`
+	LocalAddr      string `json:"local_addr"`
+	RemotePort     int    `json:"remote_port"`
+}
+
+func NewP2PPunchReqMsg(msg *P2PPunchReqMsg) *RequestMsg {
+	body, _ := json.Marshal(msg)
+	return &RequestMsg{
+		Version: constants.AnywhereVersion,
+		ReqType: PkgP2PPunchReq,
+		To:      msg.LocalAddr,
+		Message: body,
+	}
+}
+
+func ParseP2PPunchReqMsg(data []byte) (*P2PPunchReqMsg, error) {
+	msg := &P2PPunchReqMsg{}
 	if err := json.Unmarshal(data, msg); err != nil {
 		return nil, err
 	}

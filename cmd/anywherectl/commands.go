@@ -183,6 +183,7 @@ func newRootCmd(out, errOut io.Writer, configPath string) (*cobra.Command, *cliA
 		app.zoneCmd(),
 		app.agentCmd(),
 		app.proxyCmd(),
+		app.connectCmd(),
 		app.connCmd(),
 		app.whitelistCmd(),
 		app.diagnoseCmd(),

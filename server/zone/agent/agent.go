@@ -39,6 +39,7 @@ type IAgent interface {
 	IsHealthy() bool
 	LastAckRcvTime() time.Time
 	SendUDPData(sessionID uint32, localAddr string, data []byte) error
+	SendP2PPunchReq(msg *model.P2PPunchReqMsg) error
 	Close()
 }
 
@@ -284,6 +285,10 @@ func (a *Agent) SendUDPData(sessionID uint32, localAddr string, data []byte) err
 		}
 	}
 	return a.adminConn.Send(model.NewUDPDataMsg(sessionID, localAddr, data))
+}
+
+func (a *Agent) SendP2PPunchReq(msg *model.P2PPunchReqMsg) error {
+	return a.adminConn.Send(model.NewP2PPunchReqMsg(msg))
 }
 
 // AddMuxSession attaches a new yamux transport connection opened by the agent.

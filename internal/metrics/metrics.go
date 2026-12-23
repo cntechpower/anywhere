@@ -175,6 +175,7 @@ func normalizeUnmatchedPath(p string) string {
 		"/api/v1/proxy/toggle",
 		"/api/v1/proxy/remark",
 		"/api/v1/proxy/p2p",
+		"/api/v1/proxy/p2p/dial",
 		"/api/v1/connection/list",
 		"/api/v1/connection/kill",
 		"/api/v1/whitelist/denys",
