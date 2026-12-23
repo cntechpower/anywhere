@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/pprof"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/internal/metrics"
 	"github.com/cntechpower/anywhere/model"
+	"github.com/cntechpower/anywhere/pkg/p2p"
 	"github.com/cntechpower/anywhere/server/api"
 	"github.com/cntechpower/anywhere/server/cmd"
 	"github.com/cntechpower/anywhere/server/conf"
@@ -40,6 +42,7 @@ var (
 	dataDir    string
 	staticDir  string
 	pprofAddr  string
+	p2pPort    int
 )
 
 func main() {
@@ -78,6 +81,7 @@ func main() {
 	startCmd.Flags().StringVar(&dataDir, "data-dir", "", "directory for SQLite state (defaults to current working directory)")
 	startCmd.Flags().StringVar(&staticDir, "static-dir", "./static", "directory containing built web UI assets")
 	startCmd.Flags().StringVar(&pprofAddr, "pprof-addr", "", "optional listen address for net/http/pprof (e.g. 127.0.0.1:6060)")
+	startCmd.Flags().IntVar(&p2pPort, "p2p-port", 0, "optional UDP port for built-in P2P hole-punching rendezvous coordinator (0 disables)")
 
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(cmd.Agent())
@@ -167,6 +171,22 @@ func run(_ *cobra.Command, _ []string) error {
 	}
 
 	pprofSrv := startPprofServer(pprofAddr)
+
+	var rvSrv *p2p.RendezvousServer
+	if p2pPort > 0 {
+		var rvErr error
+		rvSrv, rvErr = p2p.ListenRendezvous(fmt.Sprintf(":%d", p2pPort))
+		if rvErr != nil {
+			return rvErr
+		}
+		go func() {
+			h.Info("p2p rendezvous server listening", "port", p2pPort)
+			if err := rvSrv.Serve(ctx); err != nil {
+				h.Error("p2p rendezvous server error", "error", err)
+			}
+		}()
+		defer func() { _ = rvSrv.Close() }()
+	}
 
 	sighupCh := make(chan os.Signal, 1)
 	signal.Notify(sighupCh, syscall.SIGHUP)

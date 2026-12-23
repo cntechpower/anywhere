@@ -611,6 +611,10 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				if !p.IsEnabled() {
 					status = "paused"
 				}
+				p2pMode := "off"
+				if p.IsPreferP2P() {
+					p2pMode = "prefer"
+				}
 				rows = append(rows, []string{
 					strconv.FormatInt(p.ID, 10),
 					p.UserName + "/" + p.ZoneName,
@@ -618,13 +622,14 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 					strconv.FormatInt(p.RemotePort, 10),
 					p.LocalAddr,
 					status,
+					p2pMode,
 					wl,
 					strconv.FormatInt(p.ProxyConnectCount, 10),
 					strconv.FormatInt(p.ProxyConnectRejectCount, 10),
 					p.Remark,
 				})
 			}
-			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
+			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "P2P", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
 		},
 	}
 	listCmd.Flags().StringVarP(&listZone, "zone", "z", "", "Filter by zone name")
@@ -633,7 +638,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 
 	var addUser, addZone, addTarget, addProto, addWL, addRemark string
 	var addPort int
-	var addWLEnable, addAllowMyIP, addIfNotExists, addDryRun bool
+	var addWLEnable, addAllowMyIP, addIfNotExists, addPreferP2P, addDryRun bool
 	addCmd := &cobra.Command{
 		Use:     "add",
 		Short:   "Create a new TCP/UDP proxy rule",
@@ -671,6 +676,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				WhiteListIPs:    wl,
 				ListenType:      addProto,
 				Remark:          addRemark,
+				PreferP2P:       addPreferP2P,
 			}
 			if addDryRun {
 				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_add", "request": req})
@@ -710,6 +716,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	addCmd.Flags().BoolVar(&addWLEnable, "whitelist-enable", false, "Enable IP whitelist")
 	addCmd.Flags().StringVar(&addWL, "whitelist", "", "Comma-separated allowed CIDRs (implies --whitelist-enable)")
 	addCmd.Flags().StringVar(&addRemark, "remark", "", "Optional note/description for this proxy rule")
+	addCmd.Flags().BoolVar(&addPreferP2P, "prefer-p2p", false, "Prefer UDP P2P hole punching before relay fallback")
 	addCmd.Flags().BoolVar(&addAllowMyIP, "allow-my-ip", false, "Automatically append caller's public IP CIDR to whitelist")
 	addCmd.Flags().BoolVar(&addIfNotExists, "if-not-exists", false, "Return existing proxy instead of failing when already configured")
 	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "Preview request without applying")
@@ -882,7 +889,43 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	deleteCmd.Flags().IntVarP(&delPort, "port", "p", 0, "Resolve proxy ID by remote port")
 	deleteCmd.Flags().BoolVar(&delDryRun, "dry-run", false, "Preview deletion without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, deleteCmd)
+	var p2pPort int
+	var p2pEnabled, p2pDryRun bool
+	p2pCmd := &cobra.Command{
+		Use:     "p2p [id]",
+		Short:   "Enable or disable P2P hole-punching preference for a proxy rule",
+		Example: "  anywherectl proxy p2p 12 --enabled=true\n  anywherectl proxy p2p --port 8080 --enabled=false",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("enabled") {
+				return errUsage("--enabled=true|false is required")
+			}
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			id, err := resolveProxyID(cmd.Context(), c, args, p2pPort)
+			if err != nil {
+				return err
+			}
+			if p2pDryRun {
+				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_p2p", "id": id, "prefer_p2p": p2pEnabled})
+			}
+			updated, err := c.SetProxyPreferP2P(cmd.Context(), id, p2pEnabled)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, updated)
+			}
+			_, err = fmt.Fprintf(a.out, "Proxy #%d prefer_p2p is now %v\n", updated.ID, updated.IsPreferP2P())
+			return err
+		},
+	}
+	p2pCmd.Flags().IntVarP(&p2pPort, "port", "p", 0, "Resolve proxy ID by remote port")
+	p2pCmd.Flags().BoolVar(&p2pEnabled, "enabled", false, "Prefer P2P hole punching: true or false (default false)")
+	p2pCmd.Flags().BoolVar(&p2pDryRun, "dry-run", false, "Preview change without applying")
+
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, deleteCmd)
 	return cmd
 }
 

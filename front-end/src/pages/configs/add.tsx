@@ -95,6 +95,7 @@ export default function AddProxyConfig() {
         white_list_ips: values.white_list_ips ?? "",
         listen_type: values.listen_type ?? "tcp",
         remark: (values.remark ?? "").trim(),
+        prefer_p2p: Boolean(values.prefer_p2p),
       });
       message.success("代理配置已创建");
       setCreated({
@@ -321,6 +322,16 @@ export default function AddProxyConfig() {
               </div>
             </div>
             <div className="panel-body">
+              <Form.Item
+                label="优先使用 P2P 打洞"
+                name="prefer_p2p"
+                valuePropName="checked"
+                initialValue={false}
+                extra="默认关闭。开启后优先尝试 UDP P2P 打洞直连，打洞失败或对称 NAT 下自动回退中转。"
+              >
+                <Switch checkedChildren="优先" unCheckedChildren="中转" />
+              </Form.Item>
+
               <Form.Item
                 label="白名单开关"
                 name="white_list_enable"

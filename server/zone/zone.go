@@ -38,6 +38,7 @@ type IZone interface {
 	UpdateProxyConfigWhiteListConfig(remotePort int, localAddr, whiteCidrs string, whiteListEnable bool) error
 	SetProxyConfigEnabled(remotePort int, localAddr string, enabled bool) error
 	SetProxyConfigRemark(remotePort int, localAddr, remark string) error
+	SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP2P bool) error
 
 	Infos() []*model.AgentInfoInServer
 	Info() *model.ZoneInfo
@@ -250,6 +251,18 @@ func (z *Zone) SetProxyConfigRemark(remotePort int, localAddr, remark string) er
 		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
 	}
 	p.updateRemark(remark)
+	return nil
+}
+
+func (z *Zone) SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP2P bool) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	p.updatePreferP2P(preferP2P)
 	return nil
 }
 

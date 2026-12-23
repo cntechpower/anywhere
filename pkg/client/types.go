@@ -42,11 +42,17 @@ type ProxyConfig struct {
 	ProxyConnectRejectCount         int64  `json:"proxy_connect_reject_count"`
 	Remark                          string `json:"remark,omitempty"`
 	Enabled                         *bool  `json:"enabled,omitempty"`
+	PreferP2P                       *bool  `json:"prefer_p2p,omitempty"`
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when omitted by older servers).
 func (p ProxyConfig) IsEnabled() bool {
 	return p.Enabled == nil || *p.Enabled
+}
+
+// IsPreferP2P reports whether this proxy rule prefers P2P hole punching (defaults to false).
+func (p ProxyConfig) IsPreferP2P() bool {
+	return p.PreferP2P != nil && *p.PreferP2P
 }
 
 // AddProxyRequest holds parameters for POST /api/v1/proxy/add.
@@ -59,6 +65,7 @@ type AddProxyRequest struct {
 	WhiteListIPs    string
 	ListenType      string
 	Remark          string
+	PreferP2P       bool
 }
 
 // UpdateProxyRequest holds parameters for POST /api/v1/proxy/update.
@@ -70,6 +77,7 @@ type UpdateProxyRequest struct {
 	WhiteListEnable bool
 	WhiteListIPs    string
 	Remark          string
+	PreferP2P       *bool
 }
 
 // Summary represents /api/v1/summary.

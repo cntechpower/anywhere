@@ -15,7 +15,7 @@ import (
 )
 
 func TestCLICommandsAndDiagnose(t *testing.T) {
-	var deletedID, toggledID, toggledVal, remarkedID, remarkedVal string
+	var deletedID, toggledID, toggledVal, remarkedID, remarkedVal, p2pID, p2pVal string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok-123" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -52,6 +52,12 @@ func TestCLICommandsAndDiagnose(t *testing.T) {
 			remarkedID = r.FormValue("id")
 			remarkedVal = r.FormValue("remark")
 			_ = json.NewEncoder(w).Encode(client.ProxyConfig{ID: 11, Remark: remarkedVal})
+		case "/api/v1/proxy/p2p":
+			_ = r.ParseForm()
+			p2pID = r.FormValue("id")
+			p2pVal = r.FormValue("prefer_p2p")
+			prefer := p2pVal == "true"
+			_ = json.NewEncoder(w).Encode(client.ProxyConfig{ID: 11, PreferP2P: &prefer})
 		case "/api/v1/proxy/delete":
 			_ = r.ParseForm()
 			deletedID = r.FormValue("id")
@@ -131,6 +137,17 @@ func TestCLICommandsAndDiagnose(t *testing.T) {
 	}
 	if remarkedID != "11" || remarkedVal != "dev api" {
 		t.Fatalf("remark got id=%q remark=%q, want 11/dev api", remarkedID, remarkedVal)
+	}
+
+	// 4c. proxy p2p resolves ID 11 by --port.
+	out.Reset()
+	root, _ = newRootCmd(&out, &errOut, cfgPath)
+	root.SetArgs([]string{"proxy", "p2p", "--port", "8080", "--enabled=true"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("proxy p2p --port failed: %v", err)
+	}
+	if p2pID != "11" || p2pVal != "true" {
+		t.Fatalf("p2p got id=%q prefer_p2p=%q, want 11/true", p2pID, p2pVal)
 	}
 
 	// 5. proxy delete --port 8080 resolves ID 11 and deletes it.

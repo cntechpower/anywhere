@@ -153,6 +153,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 	whiteCidrList := c.WhiteCidrList
 	remark := c.Remark
 	enabled := c.ProxyConfig.IsEnabled()
+	preferP2P := c.ProxyConfig.IsPreferP2P()
 	c.cfgMu.RUnlock()
 
 	return &model.ProxyConfig{
@@ -170,6 +171,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 		ListenType:                      c.ListenType,
 		Remark:                          remark,
 		Enabled:                         model.BoolPtr(enabled),
+		PreferP2P:                       model.BoolPtr(preferP2P),
 	}
 }
 
@@ -183,6 +185,13 @@ func (c *ProxyConfigStats) updateRemark(remark string) {
 func (c *ProxyConfigStats) updateEnabled(enabled bool) {
 	c.cfgMu.Lock()
 	c.Enabled = model.BoolPtr(enabled)
+	c.cfgMu.Unlock()
+	c.dirty.Store(true)
+}
+
+func (c *ProxyConfigStats) updatePreferP2P(preferP2P bool) {
+	c.cfgMu.Lock()
+	c.PreferP2P = model.BoolPtr(preferP2P)
 	c.cfgMu.Unlock()
 	c.dirty.Store(true)
 }

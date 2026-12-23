@@ -37,6 +37,13 @@ func TestClientBearerAuthAndEndpoints(t *testing.T) {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(ProxyConfig{ID: 7, UserName: "admin", ZoneName: "z1", RemotePort: 8080, LocalAddr: "127.0.0.1:80", Remark: "home vnc"})
+		case "/api/v1/proxy/p2p":
+			if err := r.ParseForm(); err != nil || r.FormValue("id") != "7" || r.FormValue("prefer_p2p") != "true" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			prefer := true
+			_ = json.NewEncoder(w).Encode(ProxyConfig{ID: 7, UserName: "admin", ZoneName: "z1", RemotePort: 8080, LocalAddr: "127.0.0.1:80", PreferP2P: &prefer})
 		case "/api/v1/proxy/delete":
 			if err := r.ParseForm(); err != nil || r.FormValue("id") != "7" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -75,6 +82,10 @@ func TestClientBearerAuthAndEndpoints(t *testing.T) {
 	remarked, err := c.UpdateProxyRemark(ctx, 7, "home vnc")
 	if err != nil || remarked.Remark != "home vnc" {
 		t.Fatalf("UpdateProxyRemark = (%+v, %v)", remarked, err)
+	}
+	p2pCfg, err := c.SetProxyPreferP2P(ctx, 7, true)
+	if err != nil || !p2pCfg.IsPreferP2P() {
+		t.Fatalf("SetProxyPreferP2P = (%+v, %v)", p2pCfg, err)
 	}
 	if err := c.DeleteProxy(ctx, 7); err != nil {
 		t.Fatalf("DeleteProxy: %v", err)
