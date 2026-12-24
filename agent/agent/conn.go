@@ -358,7 +358,7 @@ func (a *Agent) handleMuxStream(stream *yamux.Stream) {
 		return
 	}
 	switch streamType {
-	case conn.StreamTypeTCP:
+	case conn.StreamTypeTCP, conn.StreamTypeTCPCompressed:
 		d := net.Dialer{
 			Timeout: tunnelDialTimeout,
 			Control: util.SocketBufferControl(util.DefaultTCPSocketBufferSize),
@@ -370,7 +370,10 @@ func (a *Agent) handleMuxStream(stream *yamux.Stream) {
 			_ = stream.Close()
 			return
 		}
-		muxConn := conn.WrapMuxStream(stream)
+		var muxConn net.Conn = conn.WrapMuxStream(stream)
+		if streamType == conn.StreamTypeTCPCompressed {
+			muxConn = conn.NewCompressedConn(muxConn)
+		}
 		idx := a.joinedConn.Add(context.Background(), conn.NewWrappedConn("server", muxConn), conn.NewWrappedConn(localAddr, dst))
 		conn.JoinConn(muxConn, dst)
 		if err := a.joinedConn.Remove(idx); err != nil {

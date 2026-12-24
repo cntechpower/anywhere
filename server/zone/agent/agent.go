@@ -33,6 +33,7 @@ type IAgent interface {
 	ResetAdminConn(c net.Conn)
 	AddMuxSession(c net.Conn) error
 	OpenTCPStream(localAddr string) (net.Conn, error)
+	OpenTCPStreamWithOptions(localAddr string, compress bool) (net.Conn, error)
 	AskProxyConn(proxyAddr string) error
 	ConsumeProxyToken(proxyAddr, token string) bool
 	Info() *model.AgentInfoInServer
@@ -344,6 +345,10 @@ func (a *Agent) pickMuxSession() *yamux.Session {
 // OpenTCPStream opens a multiplexed TCP tunnel stream directly to localAddr
 // without a control-plane round trip or a fresh TCP/TLS handshake.
 func (a *Agent) OpenTCPStream(localAddr string) (net.Conn, error) {
+	return a.OpenTCPStreamWithOptions(localAddr, false)
+}
+
+func (a *Agent) OpenTCPStreamWithOptions(localAddr string, compress bool) (net.Conn, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		sess := a.pickMuxSession()
 		if sess == nil {
@@ -354,11 +359,20 @@ func (a *Agent) OpenTCPStream(localAddr string) (net.Conn, error) {
 			_ = sess.Close()
 			continue
 		}
-		if err := conn.WriteTCPStreamHeader(stream, localAddr); err != nil {
+		if compress {
+			err = conn.WriteTCPCompressedStreamHeader(stream, localAddr)
+		} else {
+			err = conn.WriteTCPStreamHeader(stream, localAddr)
+		}
+		if err != nil {
 			_ = stream.Close()
 			continue
 		}
-		return conn.WrapMuxStream(stream), nil
+		var c net.Conn = conn.WrapMuxStream(stream)
+		if compress {
+			c = conn.NewCompressedConn(c)
+		}
+		return c, nil
 	}
 	return nil, ErrNoMuxSession
 }

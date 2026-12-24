@@ -112,3 +112,19 @@ func (s *Server) SetProxyConfigPreferP2PById(id uint, preferP2P bool) (*model.Pr
 	}
 	return config.GetById(int64(id))
 }
+
+func (s *Server) SetProxyConfigCompressById(id uint, compress bool) (*model.ProxyConfig, error) {
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigCompress(pc.RemotePort, pc.LocalAddr, compress); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdateCompress(id, compress); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}

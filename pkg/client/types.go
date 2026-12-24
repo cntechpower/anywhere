@@ -43,6 +43,7 @@ type ProxyConfig struct {
 	Remark                          string `json:"remark,omitempty"`
 	Enabled                         *bool  `json:"enabled,omitempty"`
 	PreferP2P                       *bool  `json:"prefer_p2p,omitempty"`
+	Compress                        *bool  `json:"compress,omitempty"`
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when omitted by older servers).
@@ -53,6 +54,11 @@ func (p ProxyConfig) IsEnabled() bool {
 // IsPreferP2P reports whether this proxy rule prefers P2P hole punching (defaults to false).
 func (p ProxyConfig) IsPreferP2P() bool {
 	return p.PreferP2P != nil && *p.PreferP2P
+}
+
+// IsCompress reports whether Snappy stream compression is enabled (defaults to false).
+func (p ProxyConfig) IsCompress() bool {
+	return p.Compress != nil && *p.Compress
 }
 
 // AddProxyRequest holds parameters for POST /api/v1/proxy/add.
@@ -66,6 +72,7 @@ type AddProxyRequest struct {
 	ListenType      string
 	Remark          string
 	PreferP2P       bool
+	Compress        bool
 }
 
 // UpdateProxyRequest holds parameters for POST /api/v1/proxy/update.
@@ -78,6 +85,7 @@ type UpdateProxyRequest struct {
 	WhiteListIPs    string
 	Remark          string
 	PreferP2P       *bool
+	Compress        *bool
 }
 
 // Summary represents /api/v1/summary.

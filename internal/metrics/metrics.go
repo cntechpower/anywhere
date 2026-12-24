@@ -93,6 +93,13 @@ var (
 		Help:      "Total number of SIGHUP hot-reload attempts by target (config, tls) and result (ok, error).",
 	}, []string{"target", "result"})
 
+	// P2PPunchTotal counts P2P hole-punching signaling outcomes.
+	P2PPunchTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "p2p_punch_total",
+		Help:      "Total number of P2P hole-punch requests by zone and result (requested, rejected_whitelist, rejected_no_agent, error).",
+	}, []string{"zone", "result"})
+
 	// AgentReconnectsTotal counts agent admin connection reconnects on the server.
 	AgentReconnectsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
@@ -176,6 +183,7 @@ func normalizeUnmatchedPath(p string) string {
 		"/api/v1/proxy/remark",
 		"/api/v1/proxy/p2p",
 		"/api/v1/proxy/p2p/dial",
+		"/api/v1/proxy/compress",
 		"/api/v1/connection/list",
 		"/api/v1/connection/kill",
 		"/api/v1/whitelist/denys",

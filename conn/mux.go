@@ -44,6 +44,8 @@ const (
 	StreamTypeTCP byte = 1
 	// StreamTypeUDP opens a long-lived binary UDP datagram channel.
 	StreamTypeUDP byte = 2
+	// StreamTypeTCPCompressed opens a Snappy-compressed bidirectional TCP tunnel.
+	StreamTypeTCPCompressed byte = 3
 
 	// muxStreamWindowSize is the per-stream receive window (4MiB). The default
 	// yamux 256KiB window caps single-stream throughput to ~20Mbps on a 100ms
@@ -68,6 +70,15 @@ func DefaultMuxConfig() *yamux.Config {
 
 // WriteTCPStreamHeader writes [1B type=TCP][2B LE addrLen][localAddr] in one Write.
 func WriteTCPStreamHeader(w io.Writer, localAddr string) error {
+	return writeTCPStreamHeaderWithType(w, StreamTypeTCP, localAddr)
+}
+
+// WriteTCPCompressedStreamHeader writes [1B type=TCPCompressed][2B LE addrLen][localAddr] in one Write.
+func WriteTCPCompressedStreamHeader(w io.Writer, localAddr string) error {
+	return writeTCPStreamHeaderWithType(w, StreamTypeTCPCompressed, localAddr)
+}
+
+func writeTCPStreamHeaderWithType(w io.Writer, streamType byte, localAddr string) error {
 	if len(localAddr) == 0 || len(localAddr) > 0xffff {
 		return fmt.Errorf("%w: invalid localAddr length %d", ErrInvalidStreamHeader, len(localAddr))
 	}
@@ -79,7 +90,7 @@ func WriteTCPStreamHeader(w io.Writer, localAddr string) error {
 	} else {
 		buf = make([]byte, total)
 	}
-	buf[0] = StreamTypeTCP
+	buf[0] = streamType
 	binary.LittleEndian.PutUint16(buf[1:3], uint16(len(localAddr)))
 	copy(buf[3:], localAddr)
 	return writeAll(w, buf)
@@ -97,7 +108,7 @@ func ReadStreamHeader(r io.Reader) (streamType byte, localAddr string, err error
 		return 0, "", err
 	}
 	switch t[0] {
-	case StreamTypeTCP:
+	case StreamTypeTCP, StreamTypeTCPCompressed:
 		var lenBuf [2]byte
 		if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
 			return 0, "", err
@@ -116,7 +127,7 @@ func ReadStreamHeader(r io.Reader) (streamType byte, localAddr string, err error
 		if _, err := io.ReadFull(r, addrBuf); err != nil {
 			return 0, "", err
 		}
-		return StreamTypeTCP, string(addrBuf), nil
+		return t[0], string(addrBuf), nil
 	case StreamTypeUDP:
 		return StreamTypeUDP, "", nil
 	default:

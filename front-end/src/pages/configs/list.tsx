@@ -75,6 +75,10 @@ function isPreferP2P(record: ProxyConfig): boolean {
   return record.prefer_p2p === true;
 }
 
+function isCompressed(record: ProxyConfig): boolean {
+  return record.compress === true;
+}
+
 export default function ProxyConfigList() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProxyConfig | null>(null);
@@ -141,6 +145,19 @@ export default function ProxyConfigList() {
         prefer_p2p: next,
       });
       message.success(next ? "已开启 P2P 打洞优先" : "已关闭 P2P 打洞优先");
+      reload();
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    }
+  };
+
+  const handleToggleCompress = async (record: ProxyConfig, next: boolean) => {
+    try {
+      await apiPostForm(apis.proxyConfigCompressApi, {
+        id: record.id,
+        compress: next,
+      });
+      message.success(next ? "已开启 Snappy 压缩" : "已关闭 Snappy 压缩");
       reload();
     } catch (err) {
       message.error(apiErrorMessage(err));
@@ -235,6 +252,24 @@ export default function ProxyConfigList() {
           checkedChildren="优先"
           unCheckedChildren="中转"
           onChange={(checked) => handleToggleP2P(record, checked)}
+        />
+      ),
+    },
+    {
+      title: (
+        <Tooltip title="开启后对 TCP yamux 流启用 Snappy 压缩，弱网/VNC/文本场景更省带宽（默认关闭）">
+          <span>压缩</span>
+        </Tooltip>
+      ),
+      key: "compress",
+      width: 90,
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={isCompressed(record)}
+          checkedChildren="开"
+          unCheckedChildren="关"
+          onChange={(checked) => handleToggleCompress(record, checked)}
         />
       ),
     },
