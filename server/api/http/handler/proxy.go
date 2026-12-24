@@ -34,6 +34,7 @@ type ProxyConfigView struct {
 	Remark                          string `json:"remark"`
 	Enabled                         bool   `json:"enabled"`
 	PreferP2P                       bool   `json:"prefer_p2p"`
+	Compress                        bool   `json:"compress"`
 }
 
 func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
@@ -53,6 +54,7 @@ func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
 		Remark:                          p.Remark,
 		Enabled:                         p.IsEnabled(),
 		PreferP2P:                       p.IsPreferP2P(),
+		Compress:                        p.IsCompress(),
 	}
 }
 
@@ -166,6 +168,37 @@ func (a *API) SetProxyPreferP2PJSON(c *gin.Context) {
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
+func (a *API) SetProxyCompressJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	compress, err := strconv.ParseBool(strings.TrimSpace(c.PostForm("compress")))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid compress value"})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	updated, err := a.server.SetProxyConfigCompressById(id, compress)
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, toProxyConfigView(updated))
+}
+
 func (a *API) DialProxyP2PJSON(c *gin.Context) {
 	id, err := parseProxyID(c.PostForm("id"))
 	if err != nil {
@@ -230,6 +263,13 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 				}
 			}
 		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("compress")); raw != "" {
+			if comp, cerr := strconv.ParseBool(raw); cerr == nil {
+				if updated, rerr := a.server.SetProxyConfigCompressById(cfg.ID, comp); rerr == nil {
+					cfg = updated
+				}
+			}
+		}
 	}
 	return toAPIConfig(cfg), nil
 }
@@ -271,6 +311,13 @@ func (a *API) UpdateProxyConfigV1(params v1.PostV1ProxyUpdateParams) (*models.Pr
 		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("prefer_p2p")); raw != "" {
 			if prefer, perr := strconv.ParseBool(raw); perr == nil {
 				if updated, rerr := a.server.SetProxyConfigPreferP2PById(cfg.ID, prefer); rerr == nil {
+					cfg = updated
+				}
+			}
+		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("compress")); raw != "" {
+			if comp, cerr := strconv.ParseBool(raw); cerr == nil {
+				if updated, rerr := a.server.SetProxyConfigCompressById(cfg.ID, comp); rerr == nil {
 					cfg = updated
 				}
 			}

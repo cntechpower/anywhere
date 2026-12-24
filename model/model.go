@@ -66,6 +66,9 @@ type ProxyConfig struct {
 	// PreferP2P controls whether callers/visitors should attempt UDP P2P hole
 	// punching before falling back to the relay path. Defaults to false.
 	PreferP2P *bool `json:"prefer_p2p" gorm:"default:false"`
+	// Compress enables per-rule Snappy stream compression over yamux TCP streams.
+	// Defaults to false (low-CPU passthrough).
+	Compress *bool `json:"compress" gorm:"default:false"`
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when unset).
@@ -76,6 +79,11 @@ func (c *ProxyConfig) IsEnabled() bool {
 // IsPreferP2P reports whether this proxy rule prefers P2P hole punching (defaults to false).
 func (c *ProxyConfig) IsPreferP2P() bool {
 	return c != nil && c.PreferP2P != nil && *c.PreferP2P
+}
+
+// IsCompress reports whether Snappy stream compression is enabled (defaults to false).
+func (c *ProxyConfig) IsCompress() bool {
+	return c != nil && c.Compress != nil && *c.Compress
 }
 
 // BoolPtr returns a pointer to v.

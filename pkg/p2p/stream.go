@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -84,9 +85,10 @@ type SecureStream struct {
 	closeOnce sync.Once
 	closedCh  chan struct{}
 	txClosed  bool
-	readDL    time.Time
-	writeDL   time.Time
-	dlMu      sync.RWMutex
+	readDL     time.Time
+	writeDL    time.Time
+	dlMu       sync.RWMutex
+	lastActive atomic.Int64
 }
 
 // NewSecureStream creates a SecureStream over an already-punched UDP socket.
@@ -115,6 +117,7 @@ func NewSecureStream(conn *net.UDPConn, peer *net.UDPAddr, key []byte, role byte
 		ooo:      make(map[uint32][]byte),
 		closedCh: make(chan struct{}),
 	}
+	s.lastActive.Store(time.Now().UnixNano())
 	s.sendCond = sync.NewCond(&s.sendMu)
 	s.readCond = sync.NewCond(&s.recvMu)
 	go s.readLoop()
@@ -218,6 +221,7 @@ func (s *SecureStream) readLoop() {
 			continue
 		}
 		// AEAD succeeded: allow seamless peer IP migration.
+		s.lastActive.Store(time.Now().UnixNano())
 		s.peerMu.Lock()
 		s.peer = copyUDPAddr(remote)
 		s.peerMu.Unlock()
@@ -322,6 +326,10 @@ func (s *SecureStream) timerLoop() {
 				}
 			}
 		case <-kaTicker.C:
+			if time.Since(time.Unix(0, s.lastActive.Load())) > streamIdleLimit {
+				s.forceClose()
+				return
+			}
 			s.sendControl(kindKeepAlive, 0)
 		}
 	}

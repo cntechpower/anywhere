@@ -154,6 +154,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 	remark := c.Remark
 	enabled := c.ProxyConfig.IsEnabled()
 	preferP2P := c.ProxyConfig.IsPreferP2P()
+	compress := c.ProxyConfig.IsCompress()
 	c.cfgMu.RUnlock()
 
 	return &model.ProxyConfig{
@@ -172,6 +173,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 		Remark:                          remark,
 		Enabled:                         model.BoolPtr(enabled),
 		PreferP2P:                       model.BoolPtr(preferP2P),
+		Compress:                        model.BoolPtr(compress),
 	}
 }
 
@@ -194,6 +196,19 @@ func (c *ProxyConfigStats) updatePreferP2P(preferP2P bool) {
 	c.PreferP2P = model.BoolPtr(preferP2P)
 	c.cfgMu.Unlock()
 	c.dirty.Store(true)
+}
+
+func (c *ProxyConfigStats) updateCompress(compress bool) {
+	c.cfgMu.Lock()
+	c.Compress = model.BoolPtr(compress)
+	c.cfgMu.Unlock()
+	c.dirty.Store(true)
+}
+
+func (c *ProxyConfigStats) isCompress() bool {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.ProxyConfig.IsCompress()
 }
 
 // updateWhiteList stores the new whitelist settings under the config lock.

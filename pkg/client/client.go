@@ -221,6 +221,9 @@ func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig,
 	if r.PreferP2P {
 		form.Set("prefer_p2p", "true")
 	}
+	if r.Compress {
+		form.Set("compress", "true")
+	}
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/add", form, &out); err != nil {
@@ -242,6 +245,9 @@ func (c *Client) UpdateProxy(ctx context.Context, r UpdateProxyRequest) (*ProxyC
 	}
 	if r.PreferP2P != nil {
 		form.Set("prefer_p2p", strconv.FormatBool(*r.PreferP2P))
+	}
+	if r.Compress != nil {
+		form.Set("compress", strconv.FormatBool(*r.Compress))
 	}
 
 	var out ProxyConfig
@@ -282,6 +288,18 @@ func (c *Client) SetProxyPreferP2P(ctx context.Context, id int64, preferP2P bool
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/p2p", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) SetProxyCompress(ctx context.Context, id int64, compress bool) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("compress", strconv.FormatBool(compress))
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/compress", form, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

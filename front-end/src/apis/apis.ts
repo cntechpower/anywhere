@@ -7,6 +7,7 @@ export const apis = {
   proxyConfigToggleApi: `${prefix}/api/v1/proxy/toggle`,
   proxyConfigRemarkApi: `${prefix}/api/v1/proxy/remark`,
   proxyConfigP2PApi: `${prefix}/api/v1/proxy/p2p`,
+  proxyConfigCompressApi: `${prefix}/api/v1/proxy/compress`,
   proxyAgentListApi: `${prefix}/api/v1/agent/list`,
   proxyZoneListApi: `${prefix}/api/v1/zone/list`,
   proxyAgentDelApi: `${prefix}/api/v1/proxy/delete`,

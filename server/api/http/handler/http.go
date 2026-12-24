@@ -101,6 +101,9 @@ func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/p2p/dial":
 			a.DialProxyP2PJSON(c)
 			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/compress":
+			a.SetProxyCompressJSON(c)
+			return
 		}
 		restHandler.ServeHTTP(c.Writer, c.Request)
 	})

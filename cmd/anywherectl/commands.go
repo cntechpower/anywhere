@@ -616,6 +616,10 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				if p.IsPreferP2P() {
 					p2pMode = "prefer"
 				}
+				compMode := "off"
+				if p.IsCompress() {
+					compMode = "snappy"
+				}
 				rows = append(rows, []string{
 					strconv.FormatInt(p.ID, 10),
 					p.UserName + "/" + p.ZoneName,
@@ -624,13 +628,14 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 					p.LocalAddr,
 					status,
 					p2pMode,
+					compMode,
 					wl,
 					strconv.FormatInt(p.ProxyConnectCount, 10),
 					strconv.FormatInt(p.ProxyConnectRejectCount, 10),
 					p.Remark,
 				})
 			}
-			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "P2P", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
+			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "P2P", "COMP", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
 		},
 	}
 	listCmd.Flags().StringVarP(&listZone, "zone", "z", "", "Filter by zone name")
@@ -639,7 +644,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 
 	var addUser, addZone, addTarget, addProto, addWL, addRemark string
 	var addPort int
-	var addWLEnable, addAllowMyIP, addIfNotExists, addPreferP2P, addDryRun bool
+	var addWLEnable, addAllowMyIP, addIfNotExists, addPreferP2P, addCompress, addDryRun bool
 	addCmd := &cobra.Command{
 		Use:     "add",
 		Short:   "Create a new TCP/UDP proxy rule",
@@ -678,6 +683,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				ListenType:      addProto,
 				Remark:          addRemark,
 				PreferP2P:       addPreferP2P,
+				Compress:        addCompress,
 			}
 			if addDryRun {
 				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_add", "request": req})
@@ -718,6 +724,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	addCmd.Flags().StringVar(&addWL, "whitelist", "", "Comma-separated allowed CIDRs (implies --whitelist-enable)")
 	addCmd.Flags().StringVar(&addRemark, "remark", "", "Optional note/description for this proxy rule")
 	addCmd.Flags().BoolVar(&addPreferP2P, "prefer-p2p", false, "Prefer UDP P2P hole punching before relay fallback")
+	addCmd.Flags().BoolVar(&addCompress, "compress", false, "Enable per-rule Snappy stream compression (default false)")
 	addCmd.Flags().BoolVar(&addAllowMyIP, "allow-my-ip", false, "Automatically append caller's public IP CIDR to whitelist")
 	addCmd.Flags().BoolVar(&addIfNotExists, "if-not-exists", false, "Return existing proxy instead of failing when already configured")
 	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "Preview request without applying")
@@ -926,7 +933,43 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	p2pCmd.Flags().BoolVar(&p2pEnabled, "enabled", false, "Prefer P2P hole punching: true or false (default false)")
 	p2pCmd.Flags().BoolVar(&p2pDryRun, "dry-run", false, "Preview change without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, deleteCmd)
+	var compPort int
+	var compEnabled, compDryRun bool
+	compressCmd := &cobra.Command{
+		Use:     "compress [id]",
+		Short:   "Enable or disable Snappy stream compression for a proxy rule",
+		Example: "  anywherectl proxy compress 12 --enabled=true\n  anywherectl proxy compress --port 8080 --enabled=false",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("enabled") {
+				return errUsage("--enabled=true|false is required")
+			}
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			id, err := resolveProxyID(cmd.Context(), c, args, compPort)
+			if err != nil {
+				return err
+			}
+			if compDryRun {
+				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_compress", "id": id, "compress": compEnabled})
+			}
+			updated, err := c.SetProxyCompress(cmd.Context(), id, compEnabled)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, updated)
+			}
+			_, err = fmt.Fprintf(a.out, "Proxy #%d compress is now %v\n", updated.ID, updated.IsCompress())
+			return err
+		},
+	}
+	compressCmd.Flags().IntVarP(&compPort, "port", "p", 0, "Resolve proxy ID by remote port")
+	compressCmd.Flags().BoolVar(&compEnabled, "enabled", false, "Enable Snappy compression: true or false (default false)")
+	compressCmd.Flags().BoolVar(&compDryRun, "dry-run", false, "Preview change without applying")
+
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, deleteCmd)
 	return cmd
 }
 

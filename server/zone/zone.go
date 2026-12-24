@@ -39,6 +39,7 @@ type IZone interface {
 	SetProxyConfigEnabled(remotePort int, localAddr string, enabled bool) error
 	SetProxyConfigRemark(remotePort int, localAddr, remark string) error
 	SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP2P bool) error
+	SetProxyConfigCompress(remotePort int, localAddr string, compress bool) error
 
 	Infos() []*model.AgentInfoInServer
 	Info() *model.ZoneInfo
@@ -267,6 +268,18 @@ func (z *Zone) SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP
 	return nil
 }
 
+func (z *Zone) SetProxyConfigCompress(remotePort int, localAddr string, compress bool) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	p.updateCompress(compress)
+	return nil
+}
+
 // RequestP2PPunch enforces the rule's IP whitelist against clientIP before
 // sending the one-time punch signal to an online agent.
 func (z *Zone) RequestP2PPunch(ctx context.Context, remotePort int, localAddr, clientIP string, msg *model.P2PPunchReqMsg) error {
@@ -278,13 +291,20 @@ func (z *Zone) RequestP2PPunch(ctx context.Context, remotePort int, localAddr, c
 		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
 	}
 	if !p.acl.IpInWhiteList(ctx, clientIP) {
+		metrics.P2PPunchTotal.WithLabelValues(z.zoneName, "rejected_whitelist").Inc()
 		return fmt.Errorf("%w: client ip %s rejected by whitelist", model.ErrForbidden, clientIP)
 	}
 	a := z.chooseAgent()
 	if a == nil {
+		metrics.P2PPunchTotal.WithLabelValues(z.zoneName, "rejected_no_agent").Inc()
 		return fmt.Errorf("%w: %v", model.ErrConflict, errNoHealthyAgent)
 	}
-	return a.SendP2PPunchReq(msg)
+	if err := a.SendP2PPunchReq(msg); err != nil {
+		metrics.P2PPunchTotal.WithLabelValues(z.zoneName, "error").Inc()
+		return err
+	}
+	metrics.P2PPunchTotal.WithLabelValues(z.zoneName, "requested").Inc()
+	return nil
 }
 
 func (z *Zone) RemoveProxyConfig(remotePort int, localAddr string) error {
@@ -443,7 +463,7 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 
 	setupStart := time.Now()
 	var dst *conn.WrappedConn
-	if stream, agentID, muxErr := z.openMuxTCPStream(p.LocalAddr); muxErr == nil {
+	if stream, agentID, muxErr := z.openMuxTCPStream(p.LocalAddr, p.isCompress()); muxErr == nil {
 		dst = conn.NewWrappedConn(agentID, stream)
 		metrics.TunnelSetupDuration.WithLabelValues(p.ZoneName, "mux").Observe(time.Since(setupStart).Seconds())
 	} else {
@@ -488,12 +508,12 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 	}
 }
 
-func (z *Zone) openMuxTCPStream(localAddr string) (net.Conn, string, error) {
+func (z *Zone) openMuxTCPStream(localAddr string, compress bool) (net.Conn, string, error) {
 	a := z.chooseAgent()
 	if a == nil {
 		return nil, "", errNoHealthyAgent
 	}
-	stream, err := a.OpenTCPStream(localAddr)
+	stream, err := a.OpenTCPStreamWithOptions(localAddr, compress)
 	if err != nil {
 		return nil, "", err
 	}

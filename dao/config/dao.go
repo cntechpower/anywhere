@@ -132,3 +132,8 @@ func UpdateEnabled(id uint, enabled bool) error {
 func UpdatePreferP2P(id uint, preferP2P bool) error {
 	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("prefer_p2p", preferP2P).Error
 }
+
+// UpdateCompress updates only the compress column for the given proxy config ID.
+func UpdateCompress(id uint, compress bool) error {
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("compress", compress).Error
+}

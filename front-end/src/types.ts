@@ -14,6 +14,7 @@ export interface ProxyConfig {
   remark?: string;
   enabled?: boolean;
   prefer_p2p?: boolean;
+  compress?: boolean;
 }
 
 export interface AgentInfo {
@@ -73,6 +74,7 @@ export interface WhiteListValues {
   white_list_ips?: string;
   remark?: string;
   prefer_p2p?: boolean;
+  compress?: boolean;
 }
 
 export interface ProxyFormValues extends WhiteListValues {

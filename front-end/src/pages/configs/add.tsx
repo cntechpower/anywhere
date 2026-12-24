@@ -96,6 +96,7 @@ export default function AddProxyConfig() {
         listen_type: values.listen_type ?? "tcp",
         remark: (values.remark ?? "").trim(),
         prefer_p2p: Boolean(values.prefer_p2p),
+        compress: Boolean(values.compress),
       });
       message.success("代理配置已创建");
       setCreated({
@@ -330,6 +331,16 @@ export default function AddProxyConfig() {
                 extra="默认关闭。开启后优先尝试 UDP P2P 打洞直连，打洞失败或对称 NAT 下自动回退中转。"
               >
                 <Switch checkedChildren="优先" unCheckedChildren="中转" />
+              </Form.Item>
+
+              <Form.Item
+                label="启用 Snappy 流压缩"
+                name="compress"
+                valuePropName="checked"
+                initialValue={false}
+                extra="默认关闭。弱网、手机热点或限速链路下，对 VNC/SSH/文本流量可明显节省带宽。"
+              >
+                <Switch checkedChildren="开" unCheckedChildren="关" />
               </Form.Item>
 
               <Form.Item
