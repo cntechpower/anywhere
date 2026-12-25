@@ -18,6 +18,7 @@ Anywhere is a production-ready, high-availability TCP/UDP reverse tunnel (simila
   - Supports **TCP and UDP** forwarding with multi-connection `yamux` multiplexing by default (`--mux-conns`, 4MiB stream windows, `CloseWrite` half-close) and a dedicated binary UDP stream to minimize handshake latency and jitter over WAN links.
   - Preserves OS TCP auto-tuning with 4MiB UDP socket buffers, `sync.Pool` relay buffers, `sync.Map` O(1) UDP session routing, and zero-allocation CIDR whitelist checks.
   - Supports opt-in **UDP P2P hole punching** with a built-in zero-dependency Rendezvous coordinator (`--p2p-port` / `--p2p-public-addr`), one-time tokens, and **ChaCha20-Poly1305 AEAD**-encrypted reliable streams (`pkg/p2p`, anti-spoofing with seamless IP migration). Controlled per rule via `prefer_p2p` (defaults to `false`) with automatic relay fallback.
+  - Supports opt-in per-rule **Snappy stream compression** (`compress`, defaults to `false`, backward-compatible `StreamTypeTCPCompressed` mux frame) with immediate flush per write for low-latency SSH/VNC over constrained links.
 - **Multi-Zone High Availability**
   - Run multiple Agents in the same Zone for automatic failover; Agents dynamically re-resolve server DNS on every reconnect.
   - Persisted zones are restored automatically on `anywhered` startup so proxy rules for offline zones remain visible and manageable.
@@ -123,6 +124,7 @@ export ANYWHERE_AGENT_PASSWORD="$PASSWORD"
 # Optional: enable per-rule P2P hole punching and connect directly (falls back to relay automatically)
 # Requires server started with --p2p-port 1112 --p2p-public-addr <server-ip>:1112
 ./bin/anywherectl proxy p2p --port 15900 --enabled=true
+./bin/anywherectl proxy compress --port 15900 --enabled=true
 ./bin/anywherectl connect --port 15900 --listen 127.0.0.1:5900
 ./bin/anywherectl proxy list
 ```

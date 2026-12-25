@@ -53,7 +53,12 @@
 - 新增零外部依赖 `pkg/p2p` 包：内置 `AWP2` UDP 协议与 Rendezvous 协调器（`--p2p-port` / `--p2p-public-addr`，无需外部 STUN）、并发打洞握手，以及基于 **ChaCha20-Poly1305 AEAD** 的可靠字节流 `SecureStream`（防伪造、支持认证后 IP 漂移）。
 - 全栈新增路由级开关 `prefer_p2p`（默认 `false`）：`model` / `dao/config` / `POST /api/v1/proxy/p2p` / `POST /api/v1/proxy/p2p/dial`（签发 token 前强制校验白名单）、Web 控制台「P2P 优先」开关、`anywherectl proxy p2p`、`agent` 自动响应打洞与 `anywherectl connect`（失败自动回退中转）。
 
+### 11. 按规则 Snappy 流压缩与 P2P 实战加固（`v2.4.0`，PR #94–#95）
+- 引入零传递依赖 `github.com/golang/snappy`，新增 [conn/compress.go](conn/compress.go)（每次 `Write` 即时 `Flush`、`CloseWrite` 半关闭）与向后兼容的 `StreamTypeTCPCompressed`。
+- 全栈新增按规则 `compress` 开关（默认 `false`）：`model` / `dao/config` / `POST /api/v1/proxy/compress` / `pkg/client` / `anywherectl proxy compress`（`--compress`、`COMP` 列）与 Web 控制台「压缩」开关。
+- P2P 实战加固：新增 `anywhere_p2p_punch_total{zone, result}` Prometheus 指标；`pkg/p2p.SecureStream` 增加 `60s` 空闲自动回收防止 FD/协程泄漏；补齐 AEAD 认证后 IP 漂移单测。
+
 ---
 
 ## 状态
-- P0、P1、P2、P3 基础能力、`v2.2.0` 运维/CLI 体验增强及端到端 UDP P2P 打洞能力均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
+- P0、P1、P2、P3 基础能力、`v2.2.0`、`v2.3.0` 与 `v2.4.0` 均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
