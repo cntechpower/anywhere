@@ -105,6 +105,10 @@ anywherectl proxy toggle --port 8080 --enabled=true
 anywherectl proxy remark 12 --remark "home VNC"
 anywherectl proxy remark --port 8080 --remark ""
 
+# Toggle per-rule Snappy stream compression (default false; helpful on VNC/text/constrained links)
+anywherectl proxy compress 12 --enabled=true
+anywherectl proxy compress --port 8080 --enabled=false
+
 # Toggle P2P hole-punching preference (default false; falls back to relay when blocked)
 anywherectl proxy p2p 12 --enabled=true
 anywherectl proxy p2p --port 8080 --enabled=false
