@@ -69,6 +69,17 @@ type ProxyConfig struct {
 	// Compress enables per-rule Snappy stream compression over yamux TCP streams.
 	// Defaults to false (low-CPU passthrough).
 	Compress *bool `json:"compress" gorm:"default:false"`
+	// ListenIP optionally restricts the server-side listener bind IP (e.g.
+	// "127.0.0.1" for SSH-only tunnels). Defaults to "0.0.0.0" when empty.
+	ListenIP string `json:"listen_ip"`
+}
+
+// EffectiveListenIP returns ListenIP if configured, otherwise "0.0.0.0".
+func (c *ProxyConfig) EffectiveListenIP() string {
+	if c == nil || c.ListenIP == "" {
+		return "0.0.0.0"
+	}
+	return c.ListenIP
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when unset).

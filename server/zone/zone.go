@@ -165,7 +165,11 @@ func (z *Zone) AddProxyConfig(cfg *model.ProxyConfig) error {
 
 func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
 	closeCh := p.resetCloseChan()
-	addr := "0.0.0.0:" + strconv.Itoa(p.RemotePort)
+	listenIP := p.EffectiveListenIP()
+	if net.ParseIP(listenIP) == nil {
+		return fmt.Errorf("%w: invalid listen_ip %q", model.ErrInvalidArgument, listenIP)
+	}
+	addr := net.JoinHostPort(listenIP, strconv.Itoa(p.RemotePort))
 	if p.ListenType == model.ListenTypeUDP {
 		ln, err := util.ListenUdp(addr)
 		if err != nil {
@@ -195,7 +199,7 @@ func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
 		go z.serveUDP(p, up, closeCh)
 		log.NewHeader("zone").Info("added proxy listener",
 			"user", p.UserName, "zone", z.zoneName, "protocol", model.ListenTypeUDP,
-			"port", p.RemotePort, "local_addr", p.LocalAddr)
+			"listen_ip", listenIP, "port", p.RemotePort, "local_addr", p.LocalAddr)
 		return nil
 	}
 
@@ -211,7 +215,7 @@ func (z *Zone) startProxyListener(p *ProxyConfigStats) error {
 	go z.serveTCP(p, ln, closeCh)
 	log.NewHeader("zone").Info("added proxy listener",
 		"user", p.UserName, "zone", z.zoneName, "protocol", model.ListenTypeTCP,
-		"port", p.RemotePort, "local_addr", p.LocalAddr)
+		"listen_ip", listenIP, "port", p.RemotePort, "local_addr", p.LocalAddr)
 	return nil
 }
 

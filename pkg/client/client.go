@@ -215,6 +215,9 @@ func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig,
 		listenType = "tcp"
 	}
 	form.Set("listen_type", listenType)
+	if r.ListenIP != "" {
+		form.Set("listen_ip", r.ListenIP)
+	}
 	if r.Remark != "" {
 		form.Set("remark", r.Remark)
 	}

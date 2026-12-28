@@ -27,6 +27,7 @@ type ProxyConfigView struct {
 	IsWhitelistOn                   bool   `json:"is_whitelist_on"`
 	WhitelistIps                    string `json:"whitelist_ips"`
 	ListenType                      string `json:"listen_type"`
+	ListenIP                        string `json:"listen_ip,omitempty"`
 	NetworkFlowLocalToRemoteInBytes int64  `json:"network_flow_local_to_remote_in_bytes"`
 	NetworkFlowRemoteToLocalInBytes int64  `json:"network_flow_remote_to_local_in_bytes"`
 	ProxyConnectCount               int64  `json:"proxy_connect_count"`
@@ -47,6 +48,7 @@ func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
 		IsWhitelistOn:                   p.IsWhiteListOn,
 		WhitelistIps:                    p.WhiteCidrList,
 		ListenType:                      p.ListenType,
+		ListenIP:                        p.ListenIP,
 		NetworkFlowLocalToRemoteInBytes: int64(p.NetworkFlowLocalToRemoteInBytes),
 		NetworkFlowRemoteToLocalInBytes: int64(p.NetworkFlowRemoteToLocalInBytes),
 		ProxyConnectCount:               int64(p.ProxyConnectCount),
@@ -243,9 +245,13 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 		return nil, err
 	}
 	whiteListIps := util.StringNvl(params.WhiteListIps)
-	cfg, err := a.server.AddProxyConfigAndReturn(
+	listenIP := ""
+	if params.HTTPRequest != nil {
+		listenIP = strings.TrimSpace(params.HTTPRequest.FormValue("listen_ip"))
+	}
+	cfg, err := a.server.AddProxyConfigAndReturnWithListenIP(
 		params.UserName, params.ZoneName, int(params.RemotePort), params.LocalAddr,
-		params.WhiteListEnable, whiteListIps, util.StringNvl(params.ListenType),
+		params.WhiteListEnable, whiteListIps, util.StringNvl(params.ListenType), listenIP,
 	)
 	if err != nil {
 		return nil, err

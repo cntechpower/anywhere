@@ -36,6 +36,7 @@ type ProxyConfig struct {
 	IsWhitelistOn                   bool   `json:"is_whitelist_on"`
 	WhitelistIps                    string `json:"whitelist_ips"`
 	ListenType                      string `json:"listen_type"`
+	ListenIP                        string `json:"listen_ip,omitempty"`
 	NetworkFlowLocalToRemoteInBytes int64  `json:"network_flow_local_to_remote_in_bytes"`
 	NetworkFlowRemoteToLocalInBytes int64  `json:"network_flow_remote_to_local_in_bytes"`
 	ProxyConnectCount               int64  `json:"proxy_connect_count"`
@@ -70,6 +71,7 @@ type AddProxyRequest struct {
 	WhiteListEnable bool
 	WhiteListIPs    string
 	ListenType      string
+	ListenIP        string
 	Remark          string
 	PreferP2P       bool
 	Compress        bool
