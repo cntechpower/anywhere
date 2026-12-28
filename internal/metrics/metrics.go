@@ -100,6 +100,13 @@ var (
 		Help:      "Total number of P2P hole-punch requests by zone and result (requested, rejected_whitelist, rejected_no_agent, error).",
 	}, []string{"zone", "result"})
 
+	// TLSCertExpirySeconds exports the NotAfter unix timestamp of loaded TLS certificates.
+	TLSCertExpirySeconds = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "tls_cert_expiry_seconds",
+		Help:      "Unix timestamp when the loaded TLS certificate expires.",
+	}, []string{"cert"})
+
 	// AgentReconnectsTotal counts agent admin connection reconnects on the server.
 	AgentReconnectsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,

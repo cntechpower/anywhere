@@ -28,6 +28,7 @@ type ProxyConfigView struct {
 	WhitelistIps                    string `json:"whitelist_ips"`
 	ListenType                      string `json:"listen_type"`
 	ListenIP                        string `json:"listen_ip,omitempty"`
+	BandwidthLimitKBps              int    `json:"bandwidth_limit_kbps,omitempty"`
 	NetworkFlowLocalToRemoteInBytes int64  `json:"network_flow_local_to_remote_in_bytes"`
 	NetworkFlowRemoteToLocalInBytes int64  `json:"network_flow_remote_to_local_in_bytes"`
 	ProxyConnectCount               int64  `json:"proxy_connect_count"`
@@ -49,6 +50,7 @@ func toProxyConfigView(p *model.ProxyConfig) ProxyConfigView {
 		WhitelistIps:                    p.WhiteCidrList,
 		ListenType:                      p.ListenType,
 		ListenIP:                        p.ListenIP,
+		BandwidthLimitKBps:              p.BandwidthLimitKBps,
 		NetworkFlowLocalToRemoteInBytes: int64(p.NetworkFlowLocalToRemoteInBytes),
 		NetworkFlowRemoteToLocalInBytes: int64(p.NetworkFlowRemoteToLocalInBytes),
 		ProxyConnectCount:               int64(p.ProxyConnectCount),

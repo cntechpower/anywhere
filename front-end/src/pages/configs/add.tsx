@@ -94,6 +94,7 @@ export default function AddProxyConfig() {
         white_list_enable: Boolean(values.white_list_enable),
         white_list_ips: values.white_list_ips ?? "",
         listen_type: values.listen_type ?? "tcp",
+        listen_ip: (values.listen_ip ?? "").trim(),
         remark: (values.remark ?? "").trim(),
         prefer_p2p: Boolean(values.prefer_p2p),
         compress: Boolean(values.compress),
@@ -242,6 +243,14 @@ export default function AddProxyConfig() {
 
               <Form.Item label="监听类型" name="listen_type">
                 <ProtocolSelect />
+              </Form.Item>
+
+              <Form.Item
+                label="监听 IP（可选）"
+                name="listen_ip"
+                extra="默认 0.0.0.0（公网可达）；SSH 转发专用规则可填 127.0.0.1 对公网隐身。"
+              >
+                <Input placeholder="0.0.0.0" spellCheck={false} />
               </Form.Item>
 
               <Form.Item

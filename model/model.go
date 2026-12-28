@@ -72,6 +72,8 @@ type ProxyConfig struct {
 	// ListenIP optionally restricts the server-side listener bind IP (e.g.
 	// "127.0.0.1" for SSH-only tunnels). Defaults to "0.0.0.0" when empty.
 	ListenIP string `json:"listen_ip"`
+	// BandwidthLimitKBps caps TCP tunnel throughput in KiB/s (0 = unlimited).
+	BandwidthLimitKBps int `json:"bandwidth_limit_kbps"`
 }
 
 // EffectiveListenIP returns ListenIP if configured, otherwise "0.0.0.0".

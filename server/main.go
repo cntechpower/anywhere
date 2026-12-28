@@ -162,6 +162,14 @@ func run(_ *cobra.Command, _ []string) error {
 		return err
 	}
 	s.SetCredentials(tlsConfig)
+	if exp, expErr := tlsutil.CertExpiryUnix(cfg.AgentSsl.CertFile); expErr == nil {
+		metrics.TLSCertExpirySeconds.WithLabelValues("agent_server").Set(exp)
+	}
+	if cfg.HttpSSL != nil && cfg.HttpSSL.CertFile != "" {
+		if exp, expErr := tlsutil.CertExpiryUnix(cfg.HttpSSL.CertFile); expErr == nil {
+			metrics.TLSCertExpirySeconds.WithLabelValues("http_server").Set(exp)
+		}
+	}
 
 	if err := s.Start(ctx); err != nil {
 		return err
@@ -218,6 +226,11 @@ loop:
 				h.Error("SIGHUP TLS certificate reload failed", "error", tlsErr)
 			} else {
 				metrics.ConfigReloadsTotal.WithLabelValues("tls", "ok").Inc()
+				if cur := conf.Current(); cur != nil && cur.AgentSsl != nil {
+					if exp, expErr := tlsutil.CertExpiryUnix(cur.AgentSsl.CertFile); expErr == nil {
+						metrics.TLSCertExpirySeconds.WithLabelValues("agent_server").Set(exp)
+					}
+				}
 				h.Info("reloaded server TLS certificate")
 			}
 		case <-sigCtx.Done():

@@ -39,6 +39,7 @@ type IAgent interface {
 	Info() *model.AgentInfoInServer
 	IsHealthy() bool
 	LastAckRcvTime() time.Time
+	LastRTT() time.Duration
 	SendUDPData(sessionID uint32, localAddr string, data []byte) error
 	SendP2PPunchReq(msg *model.P2PPunchReqMsg) error
 	Close()
@@ -77,6 +78,7 @@ type Agent struct {
 
 	lastAckRcv  atomic.Int64 // unix nano
 	lastAckSend atomic.Int64 // unix nano
+	lastRTTNs   atomic.Int64 // nanoseconds
 }
 
 func NewAgentInfo(userName, zoneName, agentId string, c net.Conn, onUDPResp func(*model.UDPDataMsg)) *Agent {
@@ -144,9 +146,9 @@ func (a *Agent) run(ctx context.Context) {
 				return
 			}
 			if hb.LastRTTMicros > 0 {
-				metrics.AgentHeartbeatRTT.WithLabelValues(a.userName, a.zone, a.id).Observe(
-					(time.Duration(hb.LastRTTMicros) * time.Microsecond).Seconds(),
-				)
+				rtt := time.Duration(hb.LastRTTMicros) * time.Microsecond
+				a.lastRTTNs.Store(int64(rtt))
+				metrics.AgentHeartbeatRTT.WithLabelValues(a.userName, a.zone, a.id).Observe(rtt.Seconds())
 			}
 			if err := a.adminConn.Send(model.NewHeartBeatPongMsg(
 				a.adminConn.GetLocalAddr(), a.adminConn.GetRemoteAddr(), a.zone, a.id)); err != nil {
@@ -271,6 +273,10 @@ func (a *Agent) IsHealthy() bool {
 
 func (a *Agent) LastAckRcvTime() time.Time {
 	return time.Unix(0, a.lastAckRcv.Load())
+}
+
+func (a *Agent) LastRTT() time.Duration {
+	return time.Duration(a.lastRTTNs.Load())
 }
 
 func (a *Agent) SendUDPData(sessionID uint32, localAddr string, data []byte) error {
