@@ -497,7 +497,9 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 	idx := z.joinedConns.Add(ctx, conn.NewWrappedConn(p.LocalAddr, c), dst)
 	bytesIn := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "in")
 	bytesOut := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "out")
-	conn.JoinConnWithOptions(dst.GetConn(), c, z.idleTimeout, func(localToRemoteDelta, remoteToLocalDelta uint64) {
+	remoteBridge := conn.WrapRateLimitedConn(dst.GetConn(), p.BandwidthLimitKBps)
+	localBridge := conn.WrapRateLimitedConn(c, p.BandwidthLimitKBps)
+	conn.JoinConnWithOptions(remoteBridge, localBridge, z.idleTimeout, func(localToRemoteDelta, remoteToLocalDelta uint64) {
 		p.AddNetworkFlow(remoteToLocalDelta, localToRemoteDelta)
 		if remoteToLocalDelta > 0 {
 			bytesIn.Add(float64(remoteToLocalDelta))
@@ -610,6 +612,26 @@ func (z *Zone) chooseAgentPrefer(preferredID string) zoneagent.IAgent {
 	}
 	if len(healthy) == 0 {
 		return nil
+	}
+	if len(healthy) == 1 {
+		return healthy[0]
+	}
+	// Prefer the healthy agent with the lowest positive heartbeat RTT; fall
+	// back to random selection when no RTT samples have arrived yet.
+	var best zoneagent.IAgent
+	var bestRTT time.Duration
+	for _, a := range healthy {
+		rtt := a.LastRTT()
+		if rtt <= 0 {
+			continue
+		}
+		if best == nil || rtt < bestRTT {
+			best = a
+			bestRTT = rtt
+		}
+	}
+	if best != nil {
+		return best
 	}
 	//nolint:gosec // load balancing does not need a cryptographic RNG
 	return healthy[rand.Intn(len(healthy))]

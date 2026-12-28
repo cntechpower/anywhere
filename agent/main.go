@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,6 +32,7 @@ var muxConns int
 var logLevel string
 var logFormat string
 var pprofAddr string
+var healthAddr string
 
 func main() {
 	defaultLevel := os.Getenv("ANYWHERE_LOG_LEVEL")
@@ -105,6 +107,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", defaultLevel, "log level (debug|info|warn|error)")
 	rootCmd.PersistentFlags().StringVar(&logFormat, "log-format", defaultFormat, "log format (text|json)")
 	rootCmd.PersistentFlags().StringVar(&pprofAddr, "pprof-addr", "", "optional listen address for net/http/pprof (e.g. 127.0.0.1:6061)")
+	rootCmd.PersistentFlags().StringVar(&healthAddr, "health-addr", "", "optional listen address for agent /healthz probe (e.g. 127.0.0.1:1115)")
 	rootCmd.PersistentFlags().StringVarP(&serverIp, "server-ip", "s", "127.0.0.1", "anywhered server address")
 	rootCmd.PersistentFlags().IntVarP(&serverPort, "server-port", "p", 1111, "anywhered server port")
 	rootCmd.PersistentFlags().StringVarP(&zoneName, "zone-name", "z", "asia-shanghai", "anywhere agent group")
@@ -156,6 +159,32 @@ func startPprofServer(addr string) *http.Server {
 	return srv
 }
 
+func startHealthServer(addr, id string) *http.Server {
+	if addr == "" {
+		return nil
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":   "ok",
+			"agent_id": id,
+		})
+	})
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		log.NewHeader("health").Info("listening on", "addr", addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.NewHeader("health").Error("health server error", "error", err)
+		}
+	}()
+	return srv
+}
+
 func resolveAgentPassword(cmd *cobra.Command, flagVal string) string {
 	if cmd != nil && cmd.Flags().Changed("pass") {
 		return flagVal
@@ -188,6 +217,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	a.Start(ctx)
 
 	pprofSrv := startPprofServer(pprofAddr)
+	healthSrv := startHealthServer(healthAddr, agentId)
 	rpcExitChan := make(chan error, 1)
 	go handler.StartRpcServer(a, grpcAddress, rpcExitChan)
 
@@ -199,6 +229,11 @@ func run(cmd *cobra.Command, _ []string) error {
 	}
 
 	cancel()
+	if healthSrv != nil {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = healthSrv.Shutdown(shutdownCtx)
+		shutdownCancel()
+	}
 	if pprofSrv != nil {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = pprofSrv.Shutdown(shutdownCtx)

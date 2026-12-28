@@ -204,7 +204,10 @@ export default function ProxyConfigList() {
       render: (_, record) => (
         <div className="cell-stack">
           <span className="tag-mono">{listenType(record)}</span>
-          <span className="mono-text">:{record.remote_port}</span>
+          <span className="mono-text">
+            {record.listen_ip ? `${record.listen_ip}:` : ":"}
+            {record.remote_port}
+          </span>
         </div>
       ),
     },

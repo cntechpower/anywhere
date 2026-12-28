@@ -7,6 +7,7 @@ export interface ProxyConfig {
   is_whitelist_on?: boolean;
   whitelist_ips?: string;
   listen_type?: string;
+  listen_ip?: string;
   network_flow_local_to_remote_in_bytes?: number;
   network_flow_remote_to_local_in_bytes?: number;
   proxy_connect_count?: number;
@@ -80,6 +81,7 @@ export interface WhiteListValues {
 export interface ProxyFormValues extends WhiteListValues {
   zone: string;
   listen_type: "tcp" | "udp";
+  listen_ip?: string;
   remote_port: number;
   local_ip: string;
   local_port: number;
