@@ -191,3 +191,19 @@ func TestProxyRemarkAndToggle(t *testing.T) {
 		t.Fatalf("re-enable failed: (%+v, %v)", enabled, err)
 	}
 }
+
+func TestIsHandshakeNoiseErr(t *testing.T) {
+	if !isHandshakeNoiseErr(errString("tls: first record does not look like a TLS handshake")) {
+		t.Fatal("expected TLS scanner error to be classified as noise")
+	}
+	if !isHandshakeNoiseErr(errString("tls: client didn't provide a certificate")) {
+		t.Fatal("expected missing client cert to be classified as noise")
+	}
+	if isHandshakeNoiseErr(errString("unexpected internal panic state")) {
+		t.Fatal("unexpected error must not be classified as noise")
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }

@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -153,7 +155,11 @@ func (s *Server) handleNewServerConnection(c net.Conn) {
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var msg model.RequestMsg
 	if err := wc.Receive(&msg); err != nil {
-		h.Errorf("unmarshal init pkg from %s error: %v", c.RemoteAddr(), err)
+		if isHandshakeNoiseErr(err) {
+			h.Debug("ignored non-agent handshake", "remote_addr", c.RemoteAddr().String(), "error", err)
+		} else {
+			h.Warn("receive init pkg failed", "remote_addr", c.RemoteAddr().String(), "error", err)
+		}
 		_ = c.Close()
 		return
 	}
@@ -219,6 +225,26 @@ func (s *Server) handleNewServerConnection(c net.Conn) {
 		h.Warn("unknown handshake msg type", "msg_type", msg.ReqType, "remote_addr", c.RemoteAddr().String())
 		_ = c.Close()
 	}
+}
+
+func isHandshakeNoiseErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "first record does not look like a TLS handshake") ||
+		strings.Contains(msg, "client didn't provide a certificate") ||
+		strings.Contains(msg, "bad certificate") ||
+		strings.Contains(msg, "connection reset by peer") ||
+		strings.Contains(msg, "tls: unsupported") ||
+		strings.Contains(msg, "EOF")
 }
 
 func (s *Server) getZone(userName, zoneName string) (zone.IZone, bool) {

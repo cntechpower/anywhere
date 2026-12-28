@@ -642,7 +642,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	listCmd.Flags().IntVarP(&listPort, "port", "p", 0, "Filter by remote port")
 	listCmd.Flags().StringVar(&listProto, "protocol", "", "Filter by protocol (tcp|udp)")
 
-	var addUser, addZone, addTarget, addProto, addWL, addRemark string
+	var addUser, addZone, addTarget, addProto, addWL, addRemark, addListenIP string
 	var addPort int
 	var addWLEnable, addAllowMyIP, addIfNotExists, addPreferP2P, addCompress, addDryRun bool
 	addCmd := &cobra.Command{
@@ -681,6 +681,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				WhiteListEnable: wlOn,
 				WhiteListIPs:    wl,
 				ListenType:      addProto,
+				ListenIP:        addListenIP,
 				Remark:          addRemark,
 				PreferP2P:       addPreferP2P,
 				Compress:        addCompress,
@@ -720,6 +721,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	addCmd.Flags().IntVarP(&addPort, "port", "p", 0, "Public remote port on server (required)")
 	addCmd.Flags().StringVarP(&addTarget, "target", "t", "", "Internal target host:port (required)")
 	addCmd.Flags().StringVar(&addProto, "protocol", "tcp", "Protocol: tcp or udp")
+	addCmd.Flags().StringVar(&addListenIP, "listen-ip", "", "Optional server bind IP (e.g. 127.0.0.1 for SSH-only tunnels; default 0.0.0.0)")
 	addCmd.Flags().BoolVar(&addWLEnable, "whitelist-enable", false, "Enable IP whitelist")
 	addCmd.Flags().StringVar(&addWL, "whitelist", "", "Comma-separated allowed CIDRs (implies --whitelist-enable)")
 	addCmd.Flags().StringVar(&addRemark, "remark", "", "Optional note/description for this proxy rule")

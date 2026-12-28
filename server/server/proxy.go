@@ -14,10 +14,15 @@ func (s *Server) AddProxyConfig(userName, zoneName string, remotePort int, local
 }
 
 func (s *Server) AddProxyConfigAndReturn(userName, zoneName string, remotePort int, localAddr string, isWhiteListOn bool, whiteList, listenType string) (*model.ProxyConfig, error) {
+	return s.AddProxyConfigAndReturnWithListenIP(userName, zoneName, remotePort, localAddr, isWhiteListOn, whiteList, listenType, "")
+}
+
+func (s *Server) AddProxyConfigAndReturnWithListenIP(userName, zoneName string, remotePort int, localAddr string, isWhiteListOn bool, whiteList, listenType, listenIP string) (*model.ProxyConfig, error) {
 	cfg, err := model.NewProxyConfig(userName, zoneName, remotePort, localAddr, isWhiteListOn, whiteList, listenType)
 	if err != nil {
 		return nil, err
 	}
+	cfg.ListenIP = listenIP
 	// Persist first so the row ID is known before the config is published to
 	// readers; the embedded config must not be mutated after publication.
 	if err := config.Save(cfg); err != nil {

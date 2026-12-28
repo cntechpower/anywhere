@@ -170,6 +170,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 		ProxyConnectCount:               c.connectCount.Load(),
 		ProxyConnectRejectCount:         c.rejectCount.Load(),
 		ListenType:                      c.ListenType,
+		ListenIP:                        c.ListenIP,
 		Remark:                          remark,
 		Enabled:                         model.BoolPtr(enabled),
 		PreferP2P:                       model.BoolPtr(preferP2P),
