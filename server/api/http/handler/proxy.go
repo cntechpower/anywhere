@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -111,6 +112,7 @@ func (a *API) ToggleProxyJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
+	a.recordAudit(c, "proxy.toggle", strconv.FormatUint(uint64(id), 10), "enabled="+strconv.FormatBool(enabled))
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
@@ -138,6 +140,7 @@ func (a *API) UpdateProxyRemarkJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
+	a.recordAudit(c, "proxy.remark", strconv.FormatUint(uint64(id), 10), remark)
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
@@ -169,6 +172,7 @@ func (a *API) SetProxyPreferP2PJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
+	a.recordAudit(c, "proxy.p2p", strconv.FormatUint(uint64(id), 10), "prefer_p2p="+strconv.FormatBool(preferP2P))
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
@@ -200,6 +204,7 @@ func (a *API) SetProxyCompressJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
+	a.recordAudit(c, "proxy.compress", strconv.FormatUint(uint64(id), 10), "compress="+strconv.FormatBool(compress))
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
@@ -232,7 +237,117 @@ func (a *API) SetProxyBandwidthLimitJSON(c *gin.Context) {
 		c.JSON(code, gin.H{"code": code, "data": err.Error()})
 		return
 	}
+	a.recordAudit(c, "proxy.ratelimit", strconv.FormatUint(uint64(id), 10), "kbps="+strconv.Itoa(kbps))
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
+}
+
+func (a *API) SetProxyListenIPJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	listenIP := strings.TrimSpace(c.PostForm("listen_ip"))
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	updated, err := a.server.SetProxyConfigListenIPById(id, listenIP)
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	a.recordAudit(c, "proxy.listen_ip", strconv.FormatUint(uint64(id), 10), "listen_ip="+updated.EffectiveListenIP())
+	c.JSON(http.StatusOK, toProxyConfigView(updated))
+}
+
+func (a *API) ProbeProxyJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	reachable, latencyMs, agentID, _, perr := a.server.ProbeProxyById(id)
+	resp := gin.H{
+		"proxy_id":   id,
+		"local_addr": pc.LocalAddr,
+		"reachable":  reachable,
+		"latency_ms": latencyMs,
+		"agent_id":   agentID,
+	}
+	if perr != nil {
+		resp["error"] = perr.Error()
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (a *API) GrantTempWhitelistJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	ip := strings.TrimSpace(c.PostForm("ip"))
+	if ip == "" {
+		ip = c.ClientIP()
+	}
+	ttlMinutes := 60
+	if raw := strings.TrimSpace(c.PostForm("ttl_minutes")); raw != "" {
+		n, perr := strconv.Atoi(raw)
+		if perr != nil || n <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid ttl_minutes (must be > 0)"})
+			return
+		}
+		ttlMinutes = n
+	}
+	updated, entry, err := a.server.GrantTempWhitelistById(id, ip, time.Duration(ttlMinutes)*time.Minute)
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	cidr := ip
+	expiresAt := ""
+	if entry != nil {
+		cidr = entry.CIDR
+		expiresAt = entry.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	a.recordAudit(c, "whitelist.temp_allow", strconv.FormatUint(uint64(id), 10), "cidr="+cidr+" ttl_min="+strconv.Itoa(ttlMinutes))
+	c.JSON(http.StatusOK, gin.H{
+		"proxy":      toProxyConfigView(updated),
+		"cidr":       cidr,
+		"expires_at": expiresAt,
+	})
 }
 
 func (a *API) DialProxyP2PJSON(c *gin.Context) {
@@ -318,6 +433,7 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 			}
 		}
 	}
+	a.recordAuditReq(params.HTTPRequest, "proxy.add", strconv.FormatUint(uint64(cfg.ID), 10), params.ZoneName+" :"+strconv.Itoa(cfg.RemotePort)+" -> "+cfg.LocalAddr)
 	return toAPIConfig(cfg), nil
 }
 
@@ -332,6 +448,7 @@ func (a *API) PostV1ProxyDeleteHandler(params v1.PostV1ProxyDeleteParams) (res *
 	}
 	err = a.server.RemoveProxyConfigById(uint(params.ID))
 	if err == nil {
+		a.recordAuditReq(params.HTTPRequest, "proxy.delete", strconv.FormatInt(params.ID, 10), pc.ZoneName+" :"+strconv.Itoa(pc.RemotePort)+" -> "+pc.LocalAddr)
 		res.Code = http.StatusOK
 		res.Message = "OK"
 	}
@@ -377,6 +494,7 @@ func (a *API) UpdateProxyConfigV1(params v1.PostV1ProxyUpdateParams) (*models.Pr
 			}
 		}
 	}
+	a.recordAuditReq(params.HTTPRequest, "proxy.update", strconv.FormatUint(uint64(cfg.ID), 10), cfg.ZoneName+" :"+strconv.Itoa(cfg.RemotePort))
 	return toAPIConfig(cfg), nil
 }
 

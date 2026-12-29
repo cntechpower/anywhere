@@ -105,6 +105,26 @@ export default function AgentList() {
       ),
     },
     {
+      title: "RTT",
+      dataIndex: "lastRttMs",
+      key: "lastRttMs",
+      width: 90,
+      render: (value: number | undefined) => (
+        <span className="mono-text">
+          {value && value > 0 ? `${value} ms` : "-"}
+        </span>
+      ),
+    },
+    {
+      title: "Mux 会话",
+      dataIndex: "muxSessions",
+      key: "muxSessions",
+      width: 95,
+      render: (value: number | undefined) => (
+        <span className="mono-text">{formatNumber(value ?? 0)}</span>
+      ),
+    },
+    {
       title: "代理规则",
       dataIndex: "proxyConfigCount",
       key: "proxyConfigCount",
@@ -146,6 +166,15 @@ export default function AgentList() {
             <div className="detail-row">
               <dt>节点地址</dt>
               <dd>{record.agentAdminAddr || "-"}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>RTT / Mux</dt>
+              <dd>
+                {record.lastRttMs && record.lastRttMs > 0
+                  ? `${record.lastRttMs} ms`
+                  : "-"}{" "}
+                / {formatNumber(record.muxSessions ?? 0)}
+              </dd>
             </div>
             <div className="detail-row">
               <dt>代理规则</dt>

@@ -44,6 +44,7 @@ var (
 	pprofAddr     string
 	p2pPort       int
 	p2pPublicAddr string
+	httpProxyAddr string
 )
 
 func main() {
@@ -84,6 +85,7 @@ func main() {
 	startCmd.Flags().StringVar(&pprofAddr, "pprof-addr", "", "optional listen address for net/http/pprof (e.g. 127.0.0.1:6060)")
 	startCmd.Flags().IntVar(&p2pPort, "p2p-port", 0, "optional UDP port for built-in P2P hole-punching rendezvous coordinator (0 disables)")
 	startCmd.Flags().StringVar(&p2pPublicAddr, "p2p-public-addr", "", "advertised UDP host:port for P2P rendezvous (e.g. 203.0.113.10:1112)")
+	startCmd.Flags().StringVar(&httpProxyAddr, "http-proxy-addr", "", "optional listen address for L7 HTTP Host-header reverse proxy (routes remark 'host:<domain>')")
 
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(cmd.Agent())
@@ -181,6 +183,9 @@ func run(_ *cobra.Command, _ []string) error {
 	}
 
 	pprofSrv := startPprofServer(pprofAddr)
+	if _, err := s.StartHTTPReverseProxy(ctx, httpProxyAddr); err != nil {
+		return err
+	}
 
 	var rvSrv *p2p.RendezvousServer
 	if p2pPort > 0 {

@@ -9,6 +9,9 @@ export const apis = {
   proxyConfigP2PApi: `${prefix}/api/v1/proxy/p2p`,
   proxyConfigCompressApi: `${prefix}/api/v1/proxy/compress`,
   proxyConfigRateLimitApi: `${prefix}/api/v1/proxy/ratelimit`,
+  proxyConfigListenIPApi: `${prefix}/api/v1/proxy/listenip`,
+  proxyConfigProbeApi: `${prefix}/api/v1/proxy/probe`,
+  proxyConfigTempWhitelistApi: `${prefix}/api/v1/proxy/whitelist/temp`,
   proxyAgentListApi: `${prefix}/api/v1/agent/list`,
   proxyZoneListApi: `${prefix}/api/v1/zone/list`,
   proxyAgentDelApi: `${prefix}/api/v1/proxy/delete`,
@@ -21,6 +24,7 @@ export const apis = {
   statsGetConnectionListApi: `${prefix}/api/v1/connection/list`,
   statsKillConnectionApi: `${prefix}/api/v1/connection/kill`,
   statsWhiteListDenysApi: `${prefix}/api/v1/whitelist/denys`,
+  statsAuditListApi: `${prefix}/api/v1/audit/list`,
 };
 
 export default apis;

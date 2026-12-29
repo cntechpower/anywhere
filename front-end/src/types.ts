@@ -27,6 +27,8 @@ export interface AgentInfo {
   lastAckSend?: string;
   lastAckRcv?: string;
   proxyConfigCount?: number;
+  lastRttMs?: number;
+  muxSessions?: number;
 }
 
 export interface ZoneInfo {
@@ -71,9 +73,21 @@ export interface LoginFormValues {
   otpcode?: string;
 }
 
+export interface AuditLogItem {
+  ID: number;
+  CreatedAt: string;
+  user_name: string;
+  auth_type: string;
+  action: string;
+  target: string;
+  detail: string;
+  client_ip: string;
+}
+
 export interface WhiteListValues {
   white_list_enable?: boolean;
   white_list_ips?: string;
+  listen_ip?: string;
   remark?: string;
   prefer_p2p?: boolean;
   compress?: boolean;

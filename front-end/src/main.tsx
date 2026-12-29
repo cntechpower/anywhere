@@ -13,6 +13,7 @@ import ProxyConfigAdd from "./pages/configs/add";
 import StatsConnsList from "./pages/stats/connection";
 import StatsAgentsList from "./pages/stats/agent";
 import StatsDenysList from "./pages/stats/denys";
+import StatsAuditList from "./pages/stats/audit";
 import UserLogin from "./pages/user/login";
 import NotFound from "./pages/NotFound";
 
@@ -47,6 +48,7 @@ if (rootEl) {
                     <Route path="/stats/conns" element={<StatsConnsList />} />
                     <Route path="/stats/agents" element={<StatsAgentsList />} />
                     <Route path="/stats/denys" element={<StatsDenysList />} />
+                    <Route path="/stats/audit" element={<StatsAuditList />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </App>

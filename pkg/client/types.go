@@ -24,6 +24,8 @@ type Agent struct {
 	LastAckSend      string `json:"lastAckSend"`
 	LastAckRcv       string `json:"lastAckRcv"`
 	ProxyConfigCount int64  `json:"proxyConfigCount"`
+	LastRTTMs        int64  `json:"lastRttMs,omitempty"`
+	MuxSessions      int    `json:"muxSessions,omitempty"`
 }
 
 // ProxyConfig represents a TCP/UDP proxy rule.
@@ -133,4 +135,33 @@ type P2PDialResponse struct {
 	RendezvousAddr string `json:"rendezvous_addr"`
 	LocalAddr      string `json:"local_addr"`
 	RemotePort     int    `json:"remote_port"`
+}
+
+// AuditLog represents one control-plane audit log record from GET /api/v1/audit/list.
+type AuditLog struct {
+	ID        uint   `json:"ID"`
+	CreatedAt string `json:"CreatedAt"`
+	UserName  string `json:"user_name"`
+	AuthType  string `json:"auth_type"`
+	Action    string `json:"action"`
+	Target    string `json:"target"`
+	Detail    string `json:"detail"`
+	ClientIP  string `json:"client_ip"`
+}
+
+// ProbeResult is returned by POST /api/v1/proxy/probe.
+type ProbeResult struct {
+	ProxyID   int64  `json:"proxy_id"`
+	LocalAddr string `json:"local_addr"`
+	Reachable bool   `json:"reachable"`
+	LatencyMs int64  `json:"latency_ms"`
+	AgentID   string `json:"agent_id"`
+	Error     string `json:"error,omitempty"`
+}
+
+// TempWhitelistResponse is returned by POST /api/v1/proxy/whitelist/temp.
+type TempWhitelistResponse struct {
+	Proxy     ProxyConfig `json:"proxy"`
+	CIDR      string      `json:"cidr"`
+	ExpiresAt string      `json:"expires_at"`
 }

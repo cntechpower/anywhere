@@ -254,6 +254,9 @@ func (a *Agent) Info() *model.AgentInfoInServer {
 	a.mu.Lock()
 	remoteAddr := a.remoteAddr
 	a.mu.Unlock()
+	a.muxMu.Lock()
+	muxCount := len(a.muxSessions)
+	a.muxMu.Unlock()
 	return &model.AgentInfoInServer{
 		UserName:    a.userName,
 		ZoneName:    a.zone,
@@ -261,6 +264,8 @@ func (a *Agent) Info() *model.AgentInfoInServer {
 		RemoteAddr:  remoteAddr,
 		LastAckRcv:  a.LastAckRcvTime(),
 		LastAckSend: time.Unix(0, a.lastAckSend.Load()),
+		LastRTTMs:   time.Duration(a.lastRTTNs.Load()).Milliseconds(),
+		MuxSessions: muxCount,
 	}
 }
 

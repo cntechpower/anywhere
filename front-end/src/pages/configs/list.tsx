@@ -14,11 +14,13 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import PageHeader from "../../components/PageHeader";
@@ -193,6 +195,13 @@ export default function ProxyConfigList() {
           bandwidth_limit_kbps: nextLimit,
         });
       }
+      const nextListenIP = (values.listen_ip ?? "").trim();
+      if (nextListenIP !== (editing.listen_ip ?? "")) {
+        await apiPostForm(apis.proxyConfigListenIPApi, {
+          id: editing.id,
+          listen_ip: nextListenIP,
+        });
+      }
       message.success("配置已更新");
       setEditing(null);
       reload();
@@ -200,6 +209,42 @@ export default function ProxyConfigList() {
       message.error(apiErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCopyCommand = async (record: ProxyConfig) => {
+    const host = window.location.hostname || "<server>";
+    let cmd = `${host}:${record.remote_port}`;
+    if (isPreferP2P(record)) {
+      cmd = `anywherectl connect --port ${record.remote_port} --listen 127.0.0.1:${record.remote_port}`;
+    } else if (record.listen_ip === "127.0.0.1") {
+      cmd = `ssh -N -L ${record.remote_port}:127.0.0.1:${record.remote_port} root@${host}`;
+    }
+    try {
+      await navigator.clipboard.writeText(cmd);
+      message.success(`已复制：${cmd}`);
+    } catch {
+      message.info(cmd);
+    }
+  };
+
+  const handleProbe = async (record: ProxyConfig) => {
+    try {
+      const res = await apiPostForm<{
+        reachable: boolean;
+        latency_ms: number;
+        agent_id?: string;
+        error?: string;
+      }>(apis.proxyConfigProbeApi, { id: record.id });
+      if (res.reachable) {
+        message.success(
+          `目标可达（${res.latency_ms} ms，经由 ${res.agent_id || "agent"}）`
+        );
+      } else {
+        message.error(`目标不可达：${res.error || "连接失败"}`);
+      }
+    } catch (err) {
+      message.error(apiErrorMessage(err));
     }
   };
 
@@ -216,6 +261,11 @@ export default function ProxyConfigList() {
             {record.listen_ip ? `${record.listen_ip}:` : ":"}
             {record.remote_port}
           </span>
+          {Boolean(record.bandwidth_limit_kbps && record.bandwidth_limit_kbps > 0) && (
+            <span className="cell-muted" style={{ fontSize: 11 }}>
+              限速 {record.bandwidth_limit_kbps} KiB/s
+            </span>
+          )}
         </div>
       ),
     },
@@ -341,11 +391,29 @@ export default function ProxyConfigList() {
     {
       title: "操作",
       key: "actions",
-      width: 110,
+      width: 170,
       align: "right",
       render: (_, record) => (
         <div className="inline-actions" style={{ justifyContent: "flex-end" }}>
-          <Tooltip title="编辑白名单">
+          <Tooltip title="复制连接命令">
+            <Button
+              type="text"
+              size="small"
+              icon={<CopyOutlined />}
+              aria-label={`复制端口 ${record.remote_port} 的连接命令`}
+              onClick={() => handleCopyCommand(record)}
+            />
+          </Tooltip>
+          <Tooltip title="拨测内网目标">
+            <Button
+              type="text"
+              size="small"
+              icon={<ThunderboltOutlined />}
+              aria-label={`拨测端口 ${record.remote_port} 的内网目标`}
+              onClick={() => handleProbe(record)}
+            />
+          </Tooltip>
+          <Tooltip title="编辑配置">
             <Button
               type="text"
               size="small"
@@ -585,12 +653,20 @@ export default function ProxyConfigList() {
               initialValues={{
                 white_list_enable: whitelistOn(editing),
                 white_list_ips: editing.whitelist_ips ?? "",
+                listen_ip: editing.listen_ip ?? "",
                 remark: editing.remark ?? "",
                 bandwidth_limit_kbps: editing.bandwidth_limit_kbps ?? 0,
               }}
             >
               <Form.Item label="备注" name="remark">
-                <Input maxLength={120} placeholder="可选备注，便于识别服务" />
+                <Input maxLength={120} placeholder="可选备注，如 host:app.example.com" />
+              </Form.Item>
+              <Form.Item
+                label="监听 IP（可选）"
+                name="listen_ip"
+                extra="留空默认 0.0.0.0；SSH 专用隧道可填 127.0.0.1，保存后热重绑。"
+              >
+                <Input placeholder="0.0.0.0 或 127.0.0.1" />
               </Form.Item>
               <Form.Item
                 label="限速（KiB/s）"

@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,9 @@ type IZone interface {
 	SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP2P bool) error
 	SetProxyConfigCompress(remotePort int, localAddr string, compress bool) error
 	SetProxyConfigBandwidthLimit(remotePort int, localAddr string, kbps int) error
+	SetProxyConfigListenIP(remotePort int, localAddr, listenIP string) error
+	ProbeProxy(ctx context.Context, remotePort int, localAddr string) (reachable bool, latencyMs int64, agentID string, err error)
+	OpenTCPConn(remotePort int, localAddr string) (net.Conn, error)
 
 	Infos() []*model.AgentInfoInServer
 	Info() *model.ZoneInfo
@@ -295,6 +299,75 @@ func (z *Zone) SetProxyConfigBandwidthLimit(remotePort int, localAddr string, kb
 	}
 	p.updateBandwidthLimitKBps(kbps)
 	return nil
+}
+
+func (z *Zone) SetProxyConfigListenIP(remotePort int, localAddr, listenIP string) error {
+	listenIP = strings.TrimSpace(listenIP)
+	if listenIP != "" && net.ParseIP(listenIP) == nil {
+		return fmt.Errorf("%w: invalid listen_ip %q", model.ErrInvalidArgument, listenIP)
+	}
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.Lock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	snap := p.snapshot()
+	if snap.ListenIP == listenIP {
+		return nil
+	}
+	oldIP := snap.ListenIP
+	p.updateListenIP(listenIP)
+	if snap.IsEnabled() {
+		proto := model.ListenTypeTCP
+		if p.ListenType == model.ListenTypeUDP {
+			proto = model.ListenTypeUDP
+		}
+		if p.stopListener() {
+			metrics.ProxyConfigsActive.WithLabelValues(p.UserName, z.zoneName, proto).Dec()
+		}
+		if err := z.startProxyListener(p); err != nil {
+			// Best-effort rollback to previous listen IP if rebind fails.
+			p.updateListenIP(oldIP)
+			_ = z.startProxyListener(p)
+			return fmt.Errorf("rebind listener to %q: %w", listenIP, err)
+		}
+	}
+	return nil
+}
+
+func (z *Zone) ProbeProxy(ctx context.Context, remotePort int, localAddr string) (bool, int64, string, error) {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return false, 0, "", fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	start := time.Now()
+	stream, agentID, err := z.openMuxTCPStream(p.LocalAddr, false)
+	if err != nil {
+		return false, time.Since(start).Milliseconds(), agentID, err
+	}
+	_ = stream.Close()
+	return true, time.Since(start).Milliseconds(), agentID, nil
+}
+
+// OpenTCPConn opens a raw TCP stream through the zone's best healthy agent to localAddr.
+func (z *Zone) OpenTCPConn(remotePort int, localAddr string) (net.Conn, error) {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	stream, _, err := z.openMuxTCPStream(p.LocalAddr, p.isCompress())
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 // RequestP2PPunch enforces the rule's IP whitelist against clientIP before

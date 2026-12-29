@@ -327,6 +327,62 @@ func (c *Client) SetProxyBandwidthLimit(ctx context.Context, id int64, kbps int)
 	return &out, nil
 }
 
+// SetProxyListenIP updates the server-side bind IP for a proxy rule (rebinds live if enabled).
+func (c *Client) SetProxyListenIP(ctx context.Context, id int64, listenIP string) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("listen_ip", listenIP)
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/listenip", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ProbeProxy checks backend TCP reachability via the zone's healthy agent.
+func (c *Client) ProbeProxy(ctx context.Context, id int64) (*ProbeResult, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+
+	var out ProbeResult
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/probe", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GrantTempWhitelist temporarily allows an IP/CIDR on a proxy rule for ttlMinutes.
+func (c *Client) GrantTempWhitelist(ctx context.Context, id int64, ip string, ttlMinutes int) (*TempWhitelistResponse, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	if ip != "" {
+		form.Set("ip", ip)
+	}
+	if ttlMinutes > 0 {
+		form.Set("ttl_minutes", strconv.Itoa(ttlMinutes))
+	}
+
+	var out TempWhitelistResponse
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/whitelist/temp", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAudit returns recent control-plane audit logs.
+func (c *Client) ListAudit(ctx context.Context, limit int) ([]AuditLog, error) {
+	path := "/api/v1/audit/list"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out []AuditLog
+	if err := c.getJSON(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DialP2P requests a one-time P2P hole-punching token and ephemeral session key
 // for the given proxy rule ID.
 func (c *Client) DialP2P(ctx context.Context, id int64) (*P2PDialResponse, error) {

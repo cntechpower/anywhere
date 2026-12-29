@@ -1,9 +1,14 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"strings"
+	"time"
 
 	"github.com/cntechpower/anywhere/dao/config"
+	"github.com/cntechpower/anywhere/dao/whitelist"
 	"github.com/cntechpower/anywhere/model"
 	"github.com/cntechpower/anywhere/util"
 )
@@ -151,4 +156,150 @@ func (s *Server) SetProxyConfigBandwidthLimitById(id uint, kbps int) (*model.Pro
 		return nil, err
 	}
 	return config.GetById(int64(id))
+}
+
+func (s *Server) SetProxyConfigListenIPById(id uint, listenIP string) (*model.ProxyConfig, error) {
+	listenIP = strings.TrimSpace(listenIP)
+	if listenIP != "" && net.ParseIP(listenIP) == nil {
+		return nil, fmt.Errorf("%w: invalid listen_ip %q", model.ErrInvalidArgument, listenIP)
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigListenIP(pc.RemotePort, pc.LocalAddr, listenIP); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdateListenIP(id, listenIP); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}
+
+func (s *Server) ProbeProxyById(id uint) (reachable bool, latencyMs int64, agentID string, pc *model.ProxyConfig, err error) {
+	pc, err = config.GetById(int64(id))
+	if err != nil {
+		return false, 0, "", nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	z, ok := s.getZone(pc.UserName, pc.ZoneName)
+	if !ok {
+		return false, 0, "", pc, fmt.Errorf("%w: zone %s is offline", model.ErrConflict, pc.ZoneName)
+	}
+	reachable, latencyMs, agentID, err = z.ProbeProxy(context.Background(), pc.RemotePort, pc.LocalAddr)
+	return reachable, latencyMs, agentID, pc, err
+}
+
+// GrantTempWhitelistById adds a CIDR entry with an expiration TTL to a proxy rule.
+func (s *Server) GrantTempWhitelistById(id uint, cidr string, ttl time.Duration) (*model.ProxyConfig, *model.TempWhitelistEntry, error) {
+	cidr = normalizeWhitelistCIDR(cidr)
+	if cidr == "" {
+		return nil, nil, fmt.Errorf("%w: invalid ip/cidr", model.ErrInvalidArgument)
+	}
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	if ttl > 7*24*time.Hour {
+		ttl = 7 * 24 * time.Hour
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	nextList := addCIDRToList(pc.WhiteCidrList, cidr)
+	updated, err := s.UpdateProxyConfigWhiteList(pc.UserName, pc.ZoneName, pc.RemotePort, pc.LocalAddr, nextList, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	entry, err := whitelist.AddTemp(id, cidr, time.Now().Add(ttl))
+	if err != nil {
+		return updated, nil, err
+	}
+	return updated, entry, nil
+}
+
+// CleanupExpiredTempWhitelists removes expired temporary CIDR entries from their rules.
+func (s *Server) CleanupExpiredTempWhitelists() (int, error) {
+	now := time.Now()
+	expired, err := whitelist.ListExpiredTemp(now)
+	if err != nil || len(expired) == 0 {
+		return 0, err
+	}
+	removed := 0
+	for _, entry := range expired {
+		pc, gerr := config.GetById(int64(entry.ProxyID))
+		if gerr == nil && pc != nil {
+			// Only remove the CIDR if no other active temp entry still grants it.
+			active, _ := whitelist.ListTempByProxy(entry.ProxyID, now)
+			stillActive := false
+			for _, a := range active {
+				if a.CIDR == entry.CIDR {
+					stillActive = true
+					break
+				}
+			}
+			if !stillActive {
+				nextList := removeCIDRFromList(pc.WhiteCidrList, entry.CIDR)
+				if nextList != pc.WhiteCidrList {
+					_, _ = s.UpdateProxyConfigWhiteList(pc.UserName, pc.ZoneName, pc.RemotePort, pc.LocalAddr, nextList, pc.IsWhiteListOn)
+				}
+			}
+		}
+		if derr := whitelist.DeleteTemp(entry.ID); derr == nil {
+			removed++
+		}
+	}
+	return removed, nil
+}
+
+func normalizeWhitelistCIDR(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if _, _, err := net.ParseCIDR(raw); err == nil {
+		return raw
+	}
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return ""
+	}
+	if ip.To4() != nil {
+		return ip.String() + "/32"
+	}
+	return ip.String() + "/128"
+}
+
+func addCIDRToList(list, cidr string) string {
+	parts := splitCIDRs(list)
+	for _, p := range parts {
+		if p == cidr {
+			return strings.Join(parts, ",")
+		}
+	}
+	parts = append(parts, cidr)
+	return strings.Join(parts, ",")
+}
+
+func removeCIDRFromList(list, cidr string) string {
+	parts := splitCIDRs(list)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != cidr {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func splitCIDRs(list string) []string {
+	raw := strings.Split(list, ",")
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		if t := strings.TrimSpace(s); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }

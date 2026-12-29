@@ -145,3 +145,8 @@ func UpdateBandwidthLimitKBps(id uint, kbps int) error {
 	}
 	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("bandwidth_limit_kbps", kbps).Error
 }
+
+// UpdateListenIP updates only the listen_ip column for the given proxy config ID.
+func UpdateListenIP(id uint, listenIP string) error {
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("listen_ip", listenIP).Error
+}

@@ -17,6 +17,8 @@ type AgentInfoInServer struct {
 	LastAckSend      time.Time
 	LastAckRcv       time.Time
 	ProxyConfigCount int
+	LastRTTMs        int64
+	MuxSessions      int
 }
 
 type ZoneInfo struct {
@@ -113,6 +115,25 @@ type WhiteListDenyRecord struct {
 	IP         string `json:"ip"`
 }
 
+// AuditLog records control-plane mutating operations for troubleshooting and accountability.
+type AuditLog struct {
+	gorm.Model
+	UserName string `json:"user_name" gorm:"index"`
+	AuthType string `json:"auth_type"`
+	Action   string `json:"action" gorm:"index"`
+	Target   string `json:"target"`
+	Detail   string `json:"detail"`
+	ClientIP string `json:"client_ip"`
+}
+
+// TempWhitelistEntry tracks an expiring CIDR entry added to a proxy rule's whitelist.
+type TempWhitelistEntry struct {
+	gorm.Model
+	ProxyID   uint      `json:"proxy_id" gorm:"index"`
+	CIDR      string    `json:"cidr"`
+	ExpiresAt time.Time `json:"expires_at" gorm:"index"`
+}
+
 type ServerSummary struct {
 	AgentTotalCount              uint64
 	CurrentProxyConnectionCount  uint64
@@ -168,6 +189,8 @@ func GetPersistModels() []interface{} {
 	res = append(res,
 		&ProxyConfig{},
 		&WhiteListDenyRecord{},
+		&AuditLog{},
+		&TempWhitelistEntry{},
 	)
 	return res
 }

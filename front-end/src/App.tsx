@@ -7,6 +7,7 @@ import {
   ApiOutlined,
   ClusterOutlined,
   DashboardOutlined,
+  HistoryOutlined,
   LinkOutlined,
   LogoutOutlined,
   MenuOutlined,
@@ -55,6 +56,7 @@ const NAV_SECTIONS: NavSection[] = [
       { to: "/stats/agents", label: "节点", icon: <ClusterOutlined /> },
       { to: "/stats/conns", label: "连接", icon: <LinkOutlined /> },
       { to: "/stats/denys", label: "拦截", icon: <SafetyOutlined /> },
+      { to: "/stats/audit", label: "审计", icon: <HistoryOutlined /> },
     ],
   },
 ];
@@ -75,6 +77,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   },
   "/stats/conns": { title: "连接", subtitle: "当前活跃的隧道与客户端会话" },
   "/stats/denys": { title: "拦截", subtitle: "白名单拦截审计记录" },
+  "/stats/audit": { title: "审计", subtitle: "控制面变更操作记录" },
 };
 
 function currentUser(): string {
