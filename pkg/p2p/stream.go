@@ -148,6 +148,9 @@ func (s *SecureStream) sealPacket(kind byte, seq, ack uint32, payload []byte) []
 	nonce[0] = s.txDir
 	binary.BigEndian.PutUint64(nonce[4:12], s.txNonce)
 
+	if len(payload) > streamMaxChunk {
+		payload = payload[:streamMaxChunk]
+	}
 	plain := make([]byte, streamHeaderSize+len(payload))
 	plain[0] = kind
 	binary.BigEndian.PutUint32(plain[1:5], seq)
