@@ -107,8 +107,8 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`, `--p2p-port` (optional built-in UDP rendezvous coordinator), `--p2p-public-addr` (advertised UDP `host:port`). Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
 - Agent flags: `--server-ip/-s`, `--server-port/-p`, `--zone-name/-z`, `--agent-id/-i`,
   `--user/-u`, `--pass` (or `ANYWHERE_AGENT_PASSWORD` env), `--cert`, `--key`, `--ca`, `--tls-server-name`, `--tls-insecure`,
-  `--grpc-address`, `--mux-conns`, `--log-level`, `--log-format`, `--pprof-addr`. Agent re-resolves server DNS on every reconnect.
-- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, `proxy toggle/remark/p2p`, `connect` with AEAD-encrypted P2P + relay fallback, and `diagnose`).
+  `--grpc-address`, `--mux-conns`, `--log-level`, `--log-format`, `--health-addr`, `--pprof-addr`. Agent re-resolves server DNS on every reconnect.
+- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, `proxy add --listen-ip --rate-limit`, `proxy toggle/remark/p2p/compress/ratelimit`, `connect` with AEAD-encrypted P2P + relay fallback, and `diagnose`).
 
 ## Frontend
 

@@ -19,8 +19,9 @@ Anywhere 是一个面向生产环境的高性能 TCP/UDP 内网穿透工具（�
   - 恢复内核 TCP 自动调优与 4MiB UDP 缓冲区，配合 `sync.Pool` 复用、`sync.Map` O(1) UDP 会话路由与零分配 CIDR 白名单校验。
   - 支持可选 **UDP P2P 打洞直连**（内置零依赖 Rendezvous 协调器 `--p2p-port` / `--p2p-public-addr`、每连接一次性 token 与 **ChaCha20-Poly1305 AEAD** 加密可靠流，防伪造且支持 IP 漂移）；每条路由独立开关 `prefer_p2p`（默认关闭），失败自动回退中转。
   - 支持按规则开启 **Snappy 流压缩**（`compress`，默认关闭，基于 `StreamTypeTCPCompressed` 向后兼容），每次写入立即 `Flush` 保障交互延迟，弱网/VNC/文本场景显著省带宽。
+  - 支持按规则设置 **监听地址隔离**（`listen_ip`，默认 `0.0.0.0`，SSH 专用隧道可收至 `127.0.0.1`）与 **令牌桶限速**（`bandwidth_limit_kbps`，单位 KiB/s，`0` 表示不限速）。
 - **多可用区高可用**
-  - 同一可用区（Zone）内可同时运行多个 Agent，单节点故障自动无感切换；Agent 重连时动态重新解析服务端域名。
+  - 同一可用区（Zone）内可同时运行多个 Agent，优先按心跳 **RTT 最低**路由，单节点故障自动无感切换；Agent 重连时动态重新解析服务端域名。
   - 支持离线 Zone 持久化恢复，`anywhered` 重启后未上线可用区的规则依然可见且可管理。
 - **多层次安全基线**
   - Server 与 Agent 之间强制 **双向 mTLS** 校验（校验客户端证书与服务端 SAN）。
@@ -28,8 +29,8 @@ Anywhere 是一个面向生产环境的高性能 TCP/UDP 内网穿透工具（�
   - 自动化/API 接入支持静态 **Bearer `api_tokens`** 与 **Ed25519 非对称请求签名（`api_keys`，含 Nonce/Timestamp 防重放）**。
   - 支持端口级 CIDR IP 白名单与白名单拦截审计（默认保留最近 7 天）。
 - **可观测性与运维友好**
-  - **Prometheus 指标**：`/metrics`（受鉴权保护）导出活跃连接/UDP 会话、`yamux` 会话数、建连耗时直方图、连接池命中、流量字节、UDP 丢包、白名单拦截与心跳 RTT。
-  - **结构化日志与诊断**：基于标准库 `log/slog`，支持 `--log-level` 与 `--log-format text|json`；内置免鉴权 `/healthz`、`/readyz` 探针及按需开启的 `--pprof-addr`。
+  - **Prometheus 指标**：`/metrics`（受鉴权保护）导出活跃连接/UDP 会话、`yamux` 会话数、建连耗时直方图、连接池命中、流量字节、UDP 丢包、白名单拦截、心跳 RTT 及 TLS 证书过期时间（`anywhere_tls_cert_expiry_seconds`）。
+  - **结构化日志与诊断**：基于标准库 `log/slog`，支持 `--log-level` 与 `--log-format text|json`；内置免鉴权 `/healthz`、`/readyz` 探针（Agent 可通过 `--health-addr` 开启 `/healthz`）及按需开启的 `--pprof-addr`。
   - **无损热重载**：向 `anywhered` 发送 `SIGHUP` 即可热刷新用户/Token/Ed25519 公钥及服务端 mTLS 证书，不中断现存隧道。
 - **现代控制台与 `anywherectl` CLI**
   - 基于 **React 18 + React Router 6 + Ant Design 5** 的暗黑风格控制台，涵盖概览、代理配置、节点状态、TCP/UDP 活跃连接与白名单拦截审计。

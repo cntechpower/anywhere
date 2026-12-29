@@ -91,6 +91,7 @@ Preview destructive or state-changing actions with `--dry-run` first when approp
 ```bash
 # Create a TCP or UDP proxy (auto-infers --user from auth whoami)
 anywherectl proxy add --zone asia-shanghai --port 8080 --target 127.0.0.1:80 --remark "web app"
+anywherectl proxy add --zone asia-shanghai --port 15900 --target 127.0.0.1:5900 --listen-ip 127.0.0.1 --whitelist "127.0.0.1/32" --rate-limit 4096
 anywherectl proxy add --zone home --port 51820 --target 10.0.0.2:51820 --protocol udp --allow-my-ip
 anywherectl proxy add --zone home --port 2222 --target 10.0.0.5:22 --whitelist "203.0.113.10/32" --if-not-exists
 
@@ -108,6 +109,10 @@ anywherectl proxy remark --port 8080 --remark ""
 # Toggle per-rule Snappy stream compression (default false; helpful on VNC/text/constrained links)
 anywherectl proxy compress 12 --enabled=true
 anywherectl proxy compress --port 8080 --enabled=false
+
+# Set or clear per-rule TCP throughput cap in KiB/s (0 = unlimited)
+anywherectl proxy ratelimit 12 --kbps 1024
+anywherectl proxy ratelimit --port 8080 --kbps 0
 
 # Toggle P2P hole-punching preference (default false; falls back to relay when blocked)
 anywherectl proxy p2p 12 --enabled=true

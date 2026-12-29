@@ -58,7 +58,14 @@
 - 全栈新增按规则 `compress` 开关（默认 `false`）：`model` / `dao/config` / `POST /api/v1/proxy/compress` / `pkg/client` / `anywherectl proxy compress`（`--compress`、`COMP` 列）与 Web 控制台「压缩」开关。
 - P2P 实战加固：新增 `anywhere_p2p_punch_total{zone, result}` Prometheus 指标；`pkg/p2p.SecureStream` 增加 `60s` 空闲自动回收防止 FD/协程泄漏；补齐 AEAD 认证后 IP 漂移单测。
 
+### 12. 监听地址隔离、限速、证书监控与 RTT 路由（`v2.5.0`，PR #96–#98）
+- **单规则 `listen_ip`**：支持可选监听地址绑定（默认 `0.0.0.0`，SSH 专用隧道可收至 `127.0.0.1`），覆盖 `model` / `zone` / `server` / `anywherectl proxy add --listen-ip` 与 Web 控制台。
+- **单规则令牌桶限速**：新增零依赖 [conn/ratelimit.go](conn/ratelimit.go)，修正为 KiB/s（1024 B/s）单位，全栈补齐 `POST /api/v1/proxy/ratelimit`、`anywherectl proxy ratelimit`（`--rate-limit`、`LIMIT` 列）与 Web 控制台编辑/新增入口（`0` = 不限速）。
+- **TLS 证书过期指标**：新增 [tls/expiry.go](tls/expiry.go)，暴露 `anywhere_tls_cert_expiry_seconds{cert}` 并在启动与 `SIGHUP` 热重载时刷新。
+- **按心跳 RTT 优先路由 Agent**：Zone 记录 Agent `LastRTT()`，优先选择健康且正 RTT 最低的节点（无有效 RTT 时回退随机）。
+- **Agent 健康探针与扫描器降噪**：Agent 新增可选 `--health-addr`（`GET /healthz`）；`server/server/server.go` 扩充 `isHandshakeNoiseErr`，将公网 TLS 扫描器探测（`first record`、`unsupported versions`、`no cipher suite` 等）统一降级为 `DEBUG`。
+
 ---
 
 ## 状态
-- P0、P1、P2、P3 基础能力、`v2.2.0`、`v2.3.0` 与 `v2.4.0` 均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
+- P0、P1、P2、P3 基础能力及 `v2.2.0`–`v2.5.0` 均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。

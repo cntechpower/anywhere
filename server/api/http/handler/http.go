@@ -104,6 +104,9 @@ func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/compress":
 			a.SetProxyCompressJSON(c)
 			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/ratelimit":
+			a.SetProxyBandwidthLimitJSON(c)
+			return
 		}
 		restHandler.ServeHTTP(c.Writer, c.Request)
 	})

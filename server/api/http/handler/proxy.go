@@ -203,6 +203,38 @@ func (a *API) SetProxyCompressJSON(c *gin.Context) {
 	c.JSON(http.StatusOK, toProxyConfigView(updated))
 }
 
+func (a *API) SetProxyBandwidthLimitJSON(c *gin.Context) {
+	id, err := parseProxyID(c.PostForm("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": err.Error()})
+		return
+	}
+	raw := strings.TrimSpace(c.PostForm("bandwidth_limit_kbps"))
+	kbps, err := strconv.Atoi(raw)
+	if err != nil || kbps < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "data": "invalid bandwidth_limit_kbps value (must be integer >= 0)"})
+		return
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	if err := a.authorizeUser(c.Request, pc.UserName); err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	updated, err := a.server.SetProxyConfigBandwidthLimitById(id, kbps)
+	if err != nil {
+		code := errorStatusCode(err)
+		c.JSON(code, gin.H{"code": code, "data": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, toProxyConfigView(updated))
+}
+
 func (a *API) DialProxyP2PJSON(c *gin.Context) {
 	id, err := parseProxyID(c.PostForm("id"))
 	if err != nil {
@@ -278,6 +310,13 @@ func (a *API) AddProxyConfigV1(params v1.PostV1ProxyAddParams) (*models.ProxyCon
 				}
 			}
 		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("bandwidth_limit_kbps")); raw != "" {
+			if kbps, kerr := strconv.Atoi(raw); kerr == nil && kbps >= 0 {
+				if updated, rerr := a.server.SetProxyConfigBandwidthLimitById(cfg.ID, kbps); rerr == nil {
+					cfg = updated
+				}
+			}
+		}
 	}
 	return toAPIConfig(cfg), nil
 }
@@ -326,6 +365,13 @@ func (a *API) UpdateProxyConfigV1(params v1.PostV1ProxyUpdateParams) (*models.Pr
 		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("compress")); raw != "" {
 			if comp, cerr := strconv.ParseBool(raw); cerr == nil {
 				if updated, rerr := a.server.SetProxyConfigCompressById(cfg.ID, comp); rerr == nil {
+					cfg = updated
+				}
+			}
+		}
+		if raw := strings.TrimSpace(params.HTTPRequest.FormValue("bandwidth_limit_kbps")); raw != "" {
+			if kbps, kerr := strconv.Atoi(raw); kerr == nil && kbps >= 0 {
+				if updated, rerr := a.server.SetProxyConfigBandwidthLimitById(cfg.ID, kbps); rerr == nil {
 					cfg = updated
 				}
 			}

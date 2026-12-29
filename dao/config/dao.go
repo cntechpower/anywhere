@@ -137,3 +137,11 @@ func UpdatePreferP2P(id uint, preferP2P bool) error {
 func UpdateCompress(id uint, compress bool) error {
 	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("compress", compress).Error
 }
+
+// UpdateBandwidthLimitKBps updates only the bandwidth_limit_kbps column for the given proxy config ID.
+func UpdateBandwidthLimitKBps(id uint, kbps int) error {
+	if kbps < 0 {
+		kbps = 0
+	}
+	return dao.DefaultStore().DB().Model(&model.ProxyConfig{}).Where("id = ?", id).Update("bandwidth_limit_kbps", kbps).Error
+}

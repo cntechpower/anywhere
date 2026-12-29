@@ -244,6 +244,8 @@ func isHandshakeNoiseErr(err error) bool {
 		strings.Contains(msg, "bad certificate") ||
 		strings.Contains(msg, "connection reset by peer") ||
 		strings.Contains(msg, "tls: unsupported") ||
+		strings.Contains(msg, "client offered only unsupported versions") ||
+		strings.Contains(msg, "no cipher suite supported by both client and server") ||
 		strings.Contains(msg, "EOF")
 }
 

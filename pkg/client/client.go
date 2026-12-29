@@ -227,6 +227,9 @@ func (c *Client) AddProxy(ctx context.Context, r AddProxyRequest) (*ProxyConfig,
 	if r.Compress {
 		form.Set("compress", "true")
 	}
+	if r.BandwidthLimitKBps > 0 {
+		form.Set("bandwidth_limit_kbps", strconv.Itoa(r.BandwidthLimitKBps))
+	}
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/add", form, &out); err != nil {
@@ -251,6 +254,9 @@ func (c *Client) UpdateProxy(ctx context.Context, r UpdateProxyRequest) (*ProxyC
 	}
 	if r.Compress != nil {
 		form.Set("compress", strconv.FormatBool(*r.Compress))
+	}
+	if r.BandwidthLimitKBps != nil {
+		form.Set("bandwidth_limit_kbps", strconv.Itoa(*r.BandwidthLimitKBps))
 	}
 
 	var out ProxyConfig
@@ -303,6 +309,19 @@ func (c *Client) SetProxyCompress(ctx context.Context, id int64, compress bool) 
 
 	var out ProxyConfig
 	if err := c.postFormJSON(ctx, "/api/v1/proxy/compress", form, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetProxyBandwidthLimit sets the per-rule TCP throughput cap in KiB/s (0 = unlimited).
+func (c *Client) SetProxyBandwidthLimit(ctx context.Context, id int64, kbps int) (*ProxyConfig, error) {
+	form := url.Values{}
+	form.Set("id", strconv.FormatInt(id, 10))
+	form.Set("bandwidth_limit_kbps", strconv.Itoa(kbps))
+
+	var out ProxyConfig
+	if err := c.postFormJSON(ctx, "/api/v1/proxy/ratelimit", form, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
