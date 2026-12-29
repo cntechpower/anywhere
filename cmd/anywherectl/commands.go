@@ -620,6 +620,10 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				if p.IsCompress() {
 					compMode = "snappy"
 				}
+				limitStr := "unlimited"
+				if p.BandwidthLimitKBps > 0 {
+					limitStr = strconv.Itoa(p.BandwidthLimitKBps) + "KiB/s"
+				}
 				rows = append(rows, []string{
 					strconv.FormatInt(p.ID, 10),
 					p.UserName + "/" + p.ZoneName,
@@ -629,13 +633,14 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 					status,
 					p2pMode,
 					compMode,
+					limitStr,
 					wl,
 					strconv.FormatInt(p.ProxyConnectCount, 10),
 					strconv.FormatInt(p.ProxyConnectRejectCount, 10),
 					p.Remark,
 				})
 			}
-			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "P2P", "COMP", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
+			return writeTable(a.out, []string{"ID", "OWNER/ZONE", "PROTO", "PORT", "TARGET", "STATUS", "P2P", "COMP", "LIMIT", "WHITELIST", "CONNS", "REJECTS", "REMARK"}, rows)
 		},
 	}
 	listCmd.Flags().StringVarP(&listZone, "zone", "z", "", "Filter by zone name")
@@ -643,7 +648,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	listCmd.Flags().StringVar(&listProto, "protocol", "", "Filter by protocol (tcp|udp)")
 
 	var addUser, addZone, addTarget, addProto, addWL, addRemark, addListenIP string
-	var addPort int
+	var addPort, addLimitKBps int
 	var addWLEnable, addAllowMyIP, addIfNotExists, addPreferP2P, addCompress, addDryRun bool
 	addCmd := &cobra.Command{
 		Use:     "add",
@@ -683,8 +688,9 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 				ListenType:      addProto,
 				ListenIP:        addListenIP,
 				Remark:          addRemark,
-				PreferP2P:       addPreferP2P,
-				Compress:        addCompress,
+				PreferP2P:          addPreferP2P,
+				Compress:           addCompress,
+				BandwidthLimitKBps: addLimitKBps,
 			}
 			if addDryRun {
 				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_add", "request": req})
@@ -727,6 +733,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	addCmd.Flags().StringVar(&addRemark, "remark", "", "Optional note/description for this proxy rule")
 	addCmd.Flags().BoolVar(&addPreferP2P, "prefer-p2p", false, "Prefer UDP P2P hole punching before relay fallback")
 	addCmd.Flags().BoolVar(&addCompress, "compress", false, "Enable per-rule Snappy stream compression (default false)")
+	addCmd.Flags().IntVar(&addLimitKBps, "rate-limit", 0, "Optional TCP throughput cap in KiB/s (0 = unlimited)")
 	addCmd.Flags().BoolVar(&addAllowMyIP, "allow-my-ip", false, "Automatically append caller's public IP CIDR to whitelist")
 	addCmd.Flags().BoolVar(&addIfNotExists, "if-not-exists", false, "Return existing proxy instead of failing when already configured")
 	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "Preview request without applying")
@@ -971,7 +978,47 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	compressCmd.Flags().BoolVar(&compEnabled, "enabled", false, "Enable Snappy compression: true or false (default false)")
 	compressCmd.Flags().BoolVar(&compDryRun, "dry-run", false, "Preview change without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, deleteCmd)
+	var rlPort, rlKBps int
+	var rlDryRun bool
+	ratelimitCmd := &cobra.Command{
+		Use:     "ratelimit [id]",
+		Short:   "Set TCP throughput cap in KiB/s for a proxy rule (0 = unlimited)",
+		Example: "  anywherectl proxy ratelimit 12 --kbps 1024\n  anywherectl proxy ratelimit --port 8080 --kbps 0",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("kbps") || rlKBps < 0 {
+				return errUsage("--kbps=<non-negative integer> is required (0 = unlimited)")
+			}
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			id, err := resolveProxyID(cmd.Context(), c, args, rlPort)
+			if err != nil {
+				return err
+			}
+			if rlDryRun {
+				return writeJSON(a.out, map[string]interface{}{"dry_run": true, "action": "proxy_ratelimit", "id": id, "bandwidth_limit_kbps": rlKBps})
+			}
+			updated, err := c.SetProxyBandwidthLimit(cmd.Context(), id, rlKBps)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, updated)
+			}
+			if updated.BandwidthLimitKBps <= 0 {
+				_, err = fmt.Fprintf(a.out, "Proxy #%d rate limit cleared (unlimited)\n", updated.ID)
+				return err
+			}
+			_, err = fmt.Fprintf(a.out, "Proxy #%d rate limit is now %d KiB/s\n", updated.ID, updated.BandwidthLimitKBps)
+			return err
+		},
+	}
+	ratelimitCmd.Flags().IntVarP(&rlPort, "port", "p", 0, "Resolve proxy ID by remote port")
+	ratelimitCmd.Flags().IntVar(&rlKBps, "kbps", 0, "TCP throughput limit in KiB/s (0 = unlimited)")
+	ratelimitCmd.Flags().BoolVar(&rlDryRun, "dry-run", false, "Preview change without applying")
+
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, ratelimitCmd, deleteCmd)
 	return cmd
 }
 

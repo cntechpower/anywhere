@@ -4,6 +4,7 @@ import {
   Button,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Switch,
@@ -183,6 +184,13 @@ export default function ProxyConfigList() {
         await apiPostForm(apis.proxyConfigRemarkApi, {
           id: editing.id,
           remark: nextRemark,
+        });
+      }
+      const nextLimit = Number(values.bandwidth_limit_kbps ?? 0);
+      if (nextLimit !== Number(editing.bandwidth_limit_kbps ?? 0)) {
+        await apiPostForm(apis.proxyConfigRateLimitApi, {
+          id: editing.id,
+          bandwidth_limit_kbps: nextLimit,
         });
       }
       message.success("配置已更新");
@@ -578,10 +586,18 @@ export default function ProxyConfigList() {
                 white_list_enable: whitelistOn(editing),
                 white_list_ips: editing.whitelist_ips ?? "",
                 remark: editing.remark ?? "",
+                bandwidth_limit_kbps: editing.bandwidth_limit_kbps ?? 0,
               }}
             >
               <Form.Item label="备注" name="remark">
                 <Input maxLength={120} placeholder="可选备注，便于识别服务" />
+              </Form.Item>
+              <Form.Item
+                label="限速（KiB/s）"
+                name="bandwidth_limit_kbps"
+                extra="0 表示不限速；仅作用于 TCP 隧道。"
+              >
+                <InputNumber min={0} style={{ width: "100%" }} placeholder="0" />
               </Form.Item>
               <Form.Item
                 label="白名单开关"

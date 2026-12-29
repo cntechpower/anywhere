@@ -40,6 +40,7 @@ type IZone interface {
 	SetProxyConfigRemark(remotePort int, localAddr, remark string) error
 	SetProxyConfigPreferP2P(remotePort int, localAddr string, preferP2P bool) error
 	SetProxyConfigCompress(remotePort int, localAddr string, compress bool) error
+	SetProxyConfigBandwidthLimit(remotePort int, localAddr string, kbps int) error
 
 	Infos() []*model.AgentInfoInServer
 	Info() *model.ZoneInfo
@@ -284,6 +285,18 @@ func (z *Zone) SetProxyConfigCompress(remotePort int, localAddr string, compress
 	return nil
 }
 
+func (z *Zone) SetProxyConfigBandwidthLimit(remotePort int, localAddr string, kbps int) error {
+	key := z.getProxyConfigMapKey(remotePort, localAddr)
+	z.proxyConfigMutex.RLock()
+	p, ok := z.proxyConfigs[key]
+	z.proxyConfigMutex.RUnlock()
+	if !ok {
+		return fmt.Errorf("%w: no such proxy config %s in zone %s", model.ErrNotFound, localAddr, z.zoneName)
+	}
+	p.updateBandwidthLimitKBps(kbps)
+	return nil
+}
+
 // RequestP2PPunch enforces the rule's IP whitelist against clientIP before
 // sending the one-time punch signal to an online agent.
 func (z *Zone) RequestP2PPunch(ctx context.Context, remotePort int, localAddr, clientIP string, msg *model.P2PPunchReqMsg) error {
@@ -497,8 +510,9 @@ func (z *Zone) handleTCPProxyConnection(c net.Conn, p *ProxyConfigStats) {
 	idx := z.joinedConns.Add(ctx, conn.NewWrappedConn(p.LocalAddr, c), dst)
 	bytesIn := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "in")
 	bytesOut := metrics.TunnelBytesTotal.WithLabelValues(p.UserName, p.ZoneName, portStr, "tcp", "out")
-	remoteBridge := conn.WrapRateLimitedConn(dst.GetConn(), p.BandwidthLimitKBps)
-	localBridge := conn.WrapRateLimitedConn(c, p.BandwidthLimitKBps)
+	kbps := p.bandwidthLimitKBps()
+	remoteBridge := conn.WrapRateLimitedConn(dst.GetConn(), kbps)
+	localBridge := conn.WrapRateLimitedConn(c, kbps)
 	conn.JoinConnWithOptions(remoteBridge, localBridge, z.idleTimeout, func(localToRemoteDelta, remoteToLocalDelta uint64) {
 		p.AddNetworkFlow(remoteToLocalDelta, localToRemoteDelta)
 		if remoteToLocalDelta > 0 {

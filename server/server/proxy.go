@@ -133,3 +133,22 @@ func (s *Server) SetProxyConfigCompressById(id uint, compress bool) (*model.Prox
 	}
 	return config.GetById(int64(id))
 }
+
+func (s *Server) SetProxyConfigBandwidthLimitById(id uint, kbps int) (*model.ProxyConfig, error) {
+	if kbps < 0 {
+		return nil, fmt.Errorf("%w: bandwidth_limit_kbps must be >= 0", model.ErrInvalidArgument)
+	}
+	pc, err := config.GetById(int64(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", model.ErrNotFound, err)
+	}
+	if z, ok := s.getZone(pc.UserName, pc.ZoneName); ok {
+		if err := z.SetProxyConfigBandwidthLimit(pc.RemotePort, pc.LocalAddr, kbps); err != nil {
+			return nil, err
+		}
+	}
+	if err := config.UpdateBandwidthLimitKBps(id, kbps); err != nil {
+		return nil, err
+	}
+	return config.GetById(int64(id))
+}

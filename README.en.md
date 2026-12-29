@@ -19,8 +19,9 @@ Anywhere is a production-ready, high-availability TCP/UDP reverse tunnel (simila
   - Preserves OS TCP auto-tuning with 4MiB UDP socket buffers, `sync.Pool` relay buffers, `sync.Map` O(1) UDP session routing, and zero-allocation CIDR whitelist checks.
   - Supports opt-in **UDP P2P hole punching** with a built-in zero-dependency Rendezvous coordinator (`--p2p-port` / `--p2p-public-addr`), one-time tokens, and **ChaCha20-Poly1305 AEAD**-encrypted reliable streams (`pkg/p2p`, anti-spoofing with seamless IP migration). Controlled per rule via `prefer_p2p` (defaults to `false`) with automatic relay fallback.
   - Supports opt-in per-rule **Snappy stream compression** (`compress`, defaults to `false`, backward-compatible `StreamTypeTCPCompressed` mux frame) with immediate flush per write for low-latency SSH/VNC over constrained links.
+  - Supports per-rule **bind address isolation** (`listen_ip`, defaults to `0.0.0.0`; bind to `127.0.0.1` for SSH-only tunnels) and **token-bucket rate limiting** (`bandwidth_limit_kbps`, in KiB/s, `0` = unlimited).
 - **Multi-Zone High Availability**
-  - Run multiple Agents in the same Zone for automatic failover; Agents dynamically re-resolve server DNS on every reconnect.
+  - Run multiple Agents in the same Zone with **lowest heartbeat RTT routing** and automatic failover; Agents dynamically re-resolve server DNS on every reconnect.
   - Persisted zones are restored automatically on `anywhered` startup so proxy rules for offline zones remain visible and manageable.
 - **Defense-in-Depth Security**
   - **Mutual TLS** between Server and Agent (Server verifies client certs; Agent verifies Server cert and SAN).
@@ -28,8 +29,8 @@ Anywhere is a production-ready, high-availability TCP/UDP reverse tunnel (simila
   - Automation/CLI authentication supports static **Bearer `api_tokens`** and **Ed25519 asymmetric request signing (`api_keys`, with nonce/timestamp replay protection)**.
   - Per-port CIDR IP whitelisting with 7-day retained deny audit logs.
 - **Observability & Operations**
-  - **Prometheus Metrics**: Authenticated `/metrics` exposes active TCP/UDP connections, `yamux` sessions, tunnel setup latency histograms, pool hits/misses, transferred bytes, UDP drops, whitelist rejects, and heartbeat RTT.
-  - **Structured Logging & Diagnostics**: Powered by Go stdlib `log/slog` (`--log-level`, `--log-format text|json`), with unauthenticated `/healthz` & `/readyz` probes and opt-in `--pprof-addr`.
+  - **Prometheus Metrics**: Authenticated `/metrics` exposes active TCP/UDP connections, `yamux` sessions, tunnel setup latency histograms, pool hits/misses, transferred bytes, UDP drops, whitelist rejects, heartbeat RTT, and TLS cert expiry (`anywhere_tls_cert_expiry_seconds`).
+  - **Structured Logging & Diagnostics**: Powered by Go stdlib `log/slog` (`--log-level`, `--log-format text|json`), with unauthenticated `/healthz` & `/readyz` probes (agents support opt-in `--health-addr` for `/healthz`) and opt-in `--pprof-addr`.
   - **Zero-Downtime Reload**: Send `SIGHUP` to `anywhered` to hot-reload users, API tokens, Ed25519 keys, and server mTLS certificates without dropping active tunnels.
 - **Modern Web Console & `anywherectl` CLI**
   - Built with **React 18 + React Router 6 + Ant Design 5**, featuring overview dashboards, proxy management, agent health, live TCP/UDP session views, and whitelist deny audit logs.

@@ -155,6 +155,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 	enabled := c.ProxyConfig.IsEnabled()
 	preferP2P := c.ProxyConfig.IsPreferP2P()
 	compress := c.ProxyConfig.IsCompress()
+	bandwidthLimitKBps := c.BandwidthLimitKBps
 	c.cfgMu.RUnlock()
 
 	return &model.ProxyConfig{
@@ -171,7 +172,7 @@ func (c *ProxyConfigStats) snapshot() *model.ProxyConfig {
 		ProxyConnectRejectCount:         c.rejectCount.Load(),
 		ListenType:                      c.ListenType,
 		ListenIP:                        c.ListenIP,
-		BandwidthLimitKBps:              c.BandwidthLimitKBps,
+		BandwidthLimitKBps:              bandwidthLimitKBps,
 		Remark:                          remark,
 		Enabled:                         model.BoolPtr(enabled),
 		PreferP2P:                       model.BoolPtr(preferP2P),
@@ -211,6 +212,22 @@ func (c *ProxyConfigStats) isCompress() bool {
 	c.cfgMu.RLock()
 	defer c.cfgMu.RUnlock()
 	return c.ProxyConfig.IsCompress()
+}
+
+func (c *ProxyConfigStats) updateBandwidthLimitKBps(kbps int) {
+	if kbps < 0 {
+		kbps = 0
+	}
+	c.cfgMu.Lock()
+	c.BandwidthLimitKBps = kbps
+	c.cfgMu.Unlock()
+	c.dirty.Store(true)
+}
+
+func (c *ProxyConfigStats) bandwidthLimitKBps() int {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.BandwidthLimitKBps
 }
 
 // updateWhiteList stores the new whitelist settings under the config lock.

@@ -193,11 +193,16 @@ func TestProxyRemarkAndToggle(t *testing.T) {
 }
 
 func TestIsHandshakeNoiseErr(t *testing.T) {
-	if !isHandshakeNoiseErr(errString("tls: first record does not look like a TLS handshake")) {
-		t.Fatal("expected TLS scanner error to be classified as noise")
+	cases := []string{
+		"tls: first record does not look like a TLS handshake",
+		"tls: client didn't provide a certificate",
+		"tls: client offered only unsupported versions: [302 301]",
+		"tls: no cipher suite supported by both client and server",
 	}
-	if !isHandshakeNoiseErr(errString("tls: client didn't provide a certificate")) {
-		t.Fatal("expected missing client cert to be classified as noise")
+	for _, msg := range cases {
+		if !isHandshakeNoiseErr(errString(msg)) {
+			t.Fatalf("expected %q to be classified as noise", msg)
+		}
 	}
 	if isHandshakeNoiseErr(errString("unexpected internal panic state")) {
 		t.Fatal("unexpected error must not be classified as noise")

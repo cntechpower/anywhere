@@ -79,13 +79,14 @@ type RateLimitedConn struct {
 }
 
 // WrapRateLimitedConn returns c unchanged when kbps <= 0.
+// kbps is in KiB/s (1024 bytes/s).
 func WrapRateLimitedConn(c net.Conn, kbps int) net.Conn {
 	if kbps <= 0 {
 		return c
 	}
 	return &RateLimitedConn{
 		Conn:    c,
-		limiter: NewRateLimiter(int64(kbps) * 1024 / 8),
+		limiter: NewRateLimiter(int64(kbps) * 1024),
 	}
 }
 

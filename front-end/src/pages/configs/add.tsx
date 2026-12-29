@@ -98,6 +98,7 @@ export default function AddProxyConfig() {
         remark: (values.remark ?? "").trim(),
         prefer_p2p: Boolean(values.prefer_p2p),
         compress: Boolean(values.compress),
+        bandwidth_limit_kbps: Number(values.bandwidth_limit_kbps ?? 0),
       });
       message.success("代理配置已创建");
       setCreated({
@@ -350,6 +351,15 @@ export default function AddProxyConfig() {
                 extra="默认关闭。弱网、手机热点或限速链路下，对 VNC/SSH/文本流量可明显节省带宽。"
               >
                 <Switch checkedChildren="开" unCheckedChildren="关" />
+              </Form.Item>
+
+              <Form.Item
+                label="带宽上限（KiB/s）"
+                name="bandwidth_limit_kbps"
+                initialValue={0}
+                extra="0 表示不限速；仅作用于 TCP 隧道。"
+              >
+                <InputNumber min={0} style={{ width: "100%" }} placeholder="0" />
               </Form.Item>
 
               <Form.Item

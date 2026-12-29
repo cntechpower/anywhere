@@ -45,6 +45,7 @@ type ProxyConfig struct {
 	Enabled                         *bool  `json:"enabled,omitempty"`
 	PreferP2P                       *bool  `json:"prefer_p2p,omitempty"`
 	Compress                        *bool  `json:"compress,omitempty"`
+	BandwidthLimitKBps              int    `json:"bandwidth_limit_kbps,omitempty"`
 }
 
 // IsEnabled reports whether the proxy rule is enabled (defaults to true when omitted by older servers).
@@ -73,8 +74,9 @@ type AddProxyRequest struct {
 	ListenType      string
 	ListenIP        string
 	Remark          string
-	PreferP2P       bool
-	Compress        bool
+	PreferP2P          bool
+	Compress           bool
+	BandwidthLimitKBps int
 }
 
 // UpdateProxyRequest holds parameters for POST /api/v1/proxy/update.
@@ -86,8 +88,9 @@ type UpdateProxyRequest struct {
 	WhiteListEnable bool
 	WhiteListIPs    string
 	Remark          string
-	PreferP2P       *bool
-	Compress        *bool
+	PreferP2P          *bool
+	Compress           *bool
+	BandwidthLimitKBps *int
 }
 
 // Summary represents /api/v1/summary.
