@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/cntechpower/anywhere/dao/whitelist"
 
@@ -62,6 +63,7 @@ func (a *API) KillConnV1(params v1.PostV1ConnectionKillParams) (res *models.Gene
 	res = &models.GenericResponse{}
 	err = a.server.KillJoinedConnById(params.ID)
 	if err == nil {
+		a.recordAuditReq(params.HTTPRequest, "conn.kill", strconv.FormatInt(params.ID, 10), "killed active connection")
 		res.Code = http.StatusOK
 		res.Message = "OK"
 	}

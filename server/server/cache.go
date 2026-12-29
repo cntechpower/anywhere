@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cntechpower/anywhere/constants"
+	auditDao "github.com/cntechpower/anywhere/dao/audit"
 	"github.com/cntechpower/anywhere/dao/whitelist"
 	"github.com/cntechpower/anywhere/internal/log"
 	"github.com/cntechpower/anywhere/model"
@@ -64,9 +65,11 @@ func (s *Server) maintenanceLoop(ctx context.Context) {
 	defer s.wg.Done()
 	refreshTicker := time.NewTicker(constants.CacheRefreshLoopTimeSeconds * time.Second)
 	cleanupTicker := time.NewTicker(60 * time.Second)
+	tempWLTicker := time.NewTicker(30 * time.Second)
 	denyCleanupTicker := time.NewTicker(1 * time.Hour)
 	defer refreshTicker.Stop()
 	defer cleanupTicker.Stop()
+	defer tempWLTicker.Stop()
 	defer denyCleanupTicker.Stop()
 
 	for {
@@ -80,11 +83,20 @@ func (s *Server) maintenanceLoop(ctx context.Context) {
 			s.flushStats()
 		case <-cleanupTicker.C:
 			s.cleanupAgents()
+		case <-tempWLTicker.C:
+			if removed, err := s.CleanupExpiredTempWhitelists(); err != nil {
+				log.Errorf(log.NewHeader("maintenanceLoop"), "cleanup temp whitelists: %v", err)
+			} else if removed > 0 {
+				log.Infof(log.NewHeader("maintenanceLoop"), "expired %d temporary whitelist entries", removed)
+			}
 		case <-denyCleanupTicker.C:
 			if deleted, err := whitelist.CleanupOldDenyRecords(7 * 24 * time.Hour); err != nil {
 				log.Errorf(log.NewHeader("maintenanceLoop"), "cleanup whitelist deny records: %v", err)
 			} else if deleted > 0 {
 				log.Infof(log.NewHeader("maintenanceLoop"), "cleaned up %d expired whitelist deny records", deleted)
+			}
+			if err := auditDao.CleanupOlderThan(time.Now().Add(-30 * 24 * time.Hour)); err != nil {
+				log.Errorf(log.NewHeader("maintenanceLoop"), "cleanup audit logs: %v", err)
 			}
 		}
 	}

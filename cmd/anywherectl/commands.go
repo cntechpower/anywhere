@@ -186,6 +186,7 @@ func newRootCmd(out, errOut io.Writer, configPath string) (*cobra.Command, *cliA
 		app.connectCmd(),
 		app.connCmd(),
 		app.whitelistCmd(),
+		app.auditCmd(),
 		app.diagnoseCmd(),
 	)
 	return root, app
@@ -1018,7 +1019,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	ratelimitCmd.Flags().IntVar(&rlKBps, "kbps", 0, "TCP throughput limit in KiB/s (0 = unlimited)")
 	ratelimitCmd.Flags().BoolVar(&rlDryRun, "dry-run", false, "Preview change without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, ratelimitCmd, deleteCmd)
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, ratelimitCmd, a.proxyListenIPCmd(), a.proxyProbeCmd(), a.proxyAllowTempCmd(), a.proxyExportCmd(), a.proxyImportCmd(), deleteCmd)
 	return cmd
 }
 
@@ -1169,6 +1170,7 @@ type diagnoseReport struct {
 	Proxies     []client.ProxyConfig   `json:"proxies"`
 	ZoneAgents  []agentView            `json:"zone_agents"`
 	RecentDenys []client.WhitelistDeny `json:"recent_denys"`
+	Probes      []client.ProbeResult   `json:"probes,omitempty"`
 }
 
 func (a *cliApp) diagnoseCmd() *cobra.Command {
@@ -1238,6 +1240,18 @@ func (a *cliApp) diagnoseCmd() *cobra.Command {
 				if healthyByZone[key] == 0 {
 					report.Healthy = false
 					report.Issues = append(report.Issues, fmt.Sprintf("zone %s has no healthy agents (heartbeat > %v or offline)", key, agentHealthyWindow))
+				}
+			}
+
+			for _, p := range report.Proxies {
+				if p.ListenType == "" || strings.EqualFold(p.ListenType, "tcp") {
+					if pr, perr := c.ProbeProxy(cmd.Context(), p.ID); perr == nil && pr != nil {
+						report.Probes = append(report.Probes, *pr)
+						if !pr.Reachable {
+							report.Healthy = false
+							report.Issues = append(report.Issues, fmt.Sprintf("proxy #%d backend %s unreachable: %s", p.ID, pr.LocalAddr, pr.Error))
+						}
+					}
 				}
 			}
 

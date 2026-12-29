@@ -86,6 +86,12 @@ func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/whoami":
 			a.WhoAmI(c)
 			return
+		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/agent/list":
+			a.ListAgentJSON(c)
+			return
+		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/audit/list":
+			a.ListAuditJSON(c)
+			return
 		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/proxy/list":
 			a.ListProxyJSON(c)
 			return
@@ -106,6 +112,15 @@ func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 			return
 		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/ratelimit":
 			a.SetProxyBandwidthLimitJSON(c)
+			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/listenip":
+			a.SetProxyListenIPJSON(c)
+			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/probe":
+			a.ProbeProxyJSON(c)
+			return
+		case c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/proxy/whitelist/temp":
+			a.GrantTempWhitelistJSON(c)
 			return
 		}
 		restHandler.ServeHTTP(c.Writer, c.Request)
