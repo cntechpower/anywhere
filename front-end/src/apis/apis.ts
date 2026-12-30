@@ -20,6 +20,8 @@ export const apis = {
   // support api
   getLocalIpAPI: `${prefix}/api/v1/support/ip`,
   getSummaryApi: `${prefix}/api/v1/summary`,
+  getWhoAmIApi: `${prefix}/api/v1/whoami`,
+  getSystemInfoApi: `${prefix}/api/v1/system/info`,
   // stats api
   statsGetConnectionListApi: `${prefix}/api/v1/connection/list`,
   statsKillConnectionApi: `${prefix}/api/v1/connection/kill`,

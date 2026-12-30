@@ -86,6 +86,9 @@ func (a *API) addAPIRouter(router *gin.Engine, restHandler http.Handler) {
 		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/whoami":
 			a.WhoAmI(c)
 			return
+		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/system/info":
+			a.SystemInfoJSON(c)
+			return
 		case c.Request.Method == http.MethodGet && c.Request.URL.Path == "/api/v1/agent/list":
 			a.ListAgentJSON(c)
 			return

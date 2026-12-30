@@ -84,6 +84,20 @@ export interface AuditLogItem {
   client_ip: string;
 }
 
+export interface WhoAmIInfo {
+  user_name: string;
+  is_admin: boolean;
+  read_only: boolean;
+  auth_type: string;
+}
+
+export interface SystemInfo {
+  p2p_enabled: boolean;
+  p2p_rendezvous_addr: string;
+  agent_cert_expiry: number;
+  http_cert_expiry: number;
+}
+
 export interface WhiteListValues {
   white_list_enable?: boolean;
   white_list_ips?: string;

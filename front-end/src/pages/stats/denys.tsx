@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Button, Input, Table } from "antd";
+import { Button, Input, Popconfirm, Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
+  CheckCircleOutlined,
   ClockCircleOutlined,
   ReloadOutlined,
   SafetyOutlined,
@@ -15,9 +16,9 @@ import LoadingState from "../../components/LoadingState";
 import useApi from "../../hooks/useApi";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import apis from "../../apis/apis";
-import { apiGet } from "../../api/client";
-import { formatNumber } from "../../utils/format";
-import type { WhiteListDenyRecordItem } from "../../types";
+import { apiGet, apiPostForm } from "../../api/client";
+import { apiErrorMessage, formatNumber } from "../../utils/format";
+import type { ProxyConfig, WhiteListDenyRecordItem } from "../../types";
 
 const { Search } = Input;
 
@@ -52,6 +53,34 @@ export default function WhiteListDenyList() {
     (signal) => apiGet<WhiteListDenyRecordItem[]>(apis.statsWhiteListDenysApi, { signal }),
     { pollMs: 15000 }
   );
+  const proxiesApi = useApi<ProxyConfig[]>(
+    (signal) => apiGet<ProxyConfig[]>(apis.proxyConfigListApi, { signal }),
+    { pollMs: 30000 }
+  );
+
+  const handleTempAllow = async (record: WhiteListDenyRecordItem) => {
+    const proxies = Array.isArray(proxiesApi.data) ? proxiesApi.data : [];
+    const target = proxies.find(
+      (p) => p.zone_name === record.zone_name && p.local_addr === record.local_addr
+    );
+    if (!target) {
+      message.warning("未找到对应的代理规则（可能已删除或已修改目标）");
+      return;
+    }
+    try {
+      const res = await apiPostForm<{ cidr: string; expires_at: string }>(
+        apis.proxyConfigTempWhitelistApi,
+        {
+          id: target.id,
+          ip: record.ip,
+          ttl_minutes: 60,
+        }
+      );
+      message.success(`已临时放行 ${res.cidr}（端口 :${target.remote_port}，1 小时后自动收回）`);
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    }
+  };
 
   const list = useMemo(() => (Array.isArray(data) ? data : []), [data]);
   const filtered = useMemo(
@@ -104,6 +133,24 @@ export default function WhiteListDenyList() {
         <span className="mono-text">{formatTimestamp(value)}</span>
       ),
     },
+    {
+      title: "操作",
+      key: "actions",
+      width: 130,
+      align: "right",
+      render: (_, record) => (
+        <Popconfirm
+          title={`临时放行 ${record.ip} 1 小时？`}
+          okText="放行"
+          cancelText="取消"
+          onConfirm={() => handleTempAllow(record)}
+        >
+          <Button size="small" type="link" icon={<CheckCircleOutlined />}>
+            临时放行 1h
+          </Button>
+        </Popconfirm>
+      ),
+    },
   ];
 
   const renderMobileCards = () => (
@@ -133,6 +180,18 @@ export default function WhiteListDenyList() {
               <dd>{formatTimestamp(record.ctime)}</dd>
             </div>
           </dl>
+          <div style={{ marginTop: 10, textAlign: "right" }}>
+            <Popconfirm
+              title={`临时放行 ${record.ip} 1 小时？`}
+              okText="放行"
+              cancelText="取消"
+              onConfirm={() => handleTempAllow(record)}
+            >
+              <Button size="small" icon={<CheckCircleOutlined />}>
+                临时放行 1h
+              </Button>
+            </Popconfirm>
+          </div>
         </article>
       ))}
     </div>
