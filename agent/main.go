@@ -9,6 +9,7 @@ import (
 	"net/http/pprof"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -110,7 +111,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVar(&healthAddr, "health-addr", "", "optional listen address for agent /healthz probe (e.g. 127.0.0.1:1115)")
 	rootCmd.PersistentFlags().StringVarP(&serverIp, "server-ip", "s", "127.0.0.1", "anywhered server address")
 	rootCmd.PersistentFlags().IntVarP(&serverPort, "server-port", "p", 1111, "anywhered server port")
-	rootCmd.PersistentFlags().StringVarP(&zoneName, "zone-name", "z", "asia-shanghai", "anywhere agent group")
+	rootCmd.PersistentFlags().StringVarP(&zoneName, "zone-name", "z", "asia-shanghai", "anywhere agent group(s), comma-separated for multi-zone")
 	rootCmd.PersistentFlags().StringVarP(&agentId, "agent-id", "i", "anywhere-agent-1", "anywhere agent id")
 	rootCmd.PersistentFlags().StringVar(&grpcAddress, "grpc-address", "127.0.0.1:1110", "anywhere agent grpc address (loopback only)")
 	rootCmd.PersistentFlags().StringVarP(&user, "user", "u", "none", "anywhere user")
@@ -159,16 +160,17 @@ func startPprofServer(addr string) *http.Server {
 	return srv
 }
 
-func startHealthServer(addr, id string) *http.Server {
+func startHealthServer(addr, id string, zones []string) *http.Server {
 	if addr == "" {
 		return nil
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":   "ok",
 			"agent_id": id,
+			"zones":    zones,
 		})
 	})
 	srv := &http.Server{
@@ -195,31 +197,59 @@ func resolveAgentPassword(cmd *cobra.Command, flagVal string) string {
 	return flagVal
 }
 
+func parseZones(raw string) []string {
+	parts := strings.Split(raw, ",")
+	seen := make(map[string]bool, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		z := strings.TrimSpace(p)
+		if z == "" || seen[z] {
+			continue
+		}
+		seen[z] = true
+		out = append(out, z)
+	}
+	return out
+}
+
 func run(cmd *cobra.Command, _ []string) error {
 	h := log.NewHeader("agentMain")
+	zones := parseZones(zoneName)
+	if len(zones) == 0 {
+		return fmt.Errorf("at least one zone name is required (-z)")
+	}
 	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(sigCtx)
 	defer cancel()
 
 	effectivePass := resolveAgentPassword(cmd, password)
-	a, err := agent.New(zoneName, agentId, serverIp, user, effectivePass, serverPort)
-	if err != nil {
-		return err
+	agents := make([]*agent.Agent, 0, len(zones))
+	for _, z := range zones {
+		id := agentId
+		if len(zones) > 1 {
+			id = agentId + "-" + z
+		}
+		a, err := agent.New(z, id, serverIp, user, effectivePass, serverPort)
+		if err != nil {
+			return err
+		}
+		if err := a.SetCredentials(certFile, keyFile, caFile, tlsServerName, tlsInsecure); err != nil {
+			return err
+		}
+		a.SetMuxConns(muxConns)
+		a.Start(ctx)
+		agents = append(agents, a)
+		h.Info("started agent for zone", "zone", z, "agent_id", id)
 	}
-	if err := a.SetCredentials(certFile, keyFile, caFile, tlsServerName, tlsInsecure); err != nil {
-		return err
-	}
-	a.SetMuxConns(muxConns)
 	if tlsInsecure {
 		h.Warnf("TLS certificate verification is disabled, do not use this in production")
 	}
-	a.Start(ctx)
 
 	pprofSrv := startPprofServer(pprofAddr)
-	healthSrv := startHealthServer(healthAddr, agentId)
+	healthSrv := startHealthServer(healthAddr, agentId, zones)
 	rpcExitChan := make(chan error, 1)
-	go handler.StartRpcServer(a, grpcAddress, rpcExitChan)
+	go handler.StartRpcServer(agents[0], grpcAddress, rpcExitChan)
 
 	select {
 	case err := <-rpcExitChan:
@@ -239,6 +269,8 @@ func run(cmd *cobra.Command, _ []string) error {
 		_ = pprofSrv.Shutdown(shutdownCtx)
 		shutdownCancel()
 	}
-	a.Stop()
+	for _, a := range agents {
+		a.Stop()
+	}
 	return nil
 }

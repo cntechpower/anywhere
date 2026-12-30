@@ -104,11 +104,11 @@ Toolchain: Go 1.22+, Node 20+, OpenSSL 1.1.1+.
 - `ssl_config` (agent facing) and `http_ssl_config` (web UI) point at certificate files.
 - `user_config.users[]`: `user_name`, `user_password` **or** `user_password_hash`, `otp_enable`,
   `otp_code`.
-- Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`, `--p2p-port` (optional built-in UDP rendezvous coordinator), `--p2p-public-addr` (advertised UDP `host:port`). Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
-- Agent flags: `--server-ip/-s`, `--server-port/-p`, `--zone-name/-z`, `--agent-id/-i`,
+- Server flags: `--config` (default `anywhered.json`), `--data-dir`, `--static-dir`, `--log-level`, `--log-format`, `--pprof-addr`, `--p2p-port` (optional built-in UDP rendezvous coordinator), `--p2p-public-addr` (advertised UDP `host:port`), `--http-proxy-addr` (optional L7 HTTP Host-header reverse proxy routing `remark` `host:<domain>`). Sending `SIGHUP` hot-reloads users/tokens/keys and server TLS certificates without dropping active tunnels.
+- Agent flags: `--server-ip/-s`, `--server-port/-p`, `--zone-name/-z` (comma-separated for multi-zone single-process agents), `--agent-id/-i`,
   `--user/-u`, `--pass` (or `ANYWHERE_AGENT_PASSWORD` env), `--cert`, `--key`, `--ca`, `--tls-server-name`, `--tls-insecure`,
   `--grpc-address`, `--mux-conns`, `--log-level`, `--log-format`, `--health-addr`, `--pprof-addr`. Agent re-resolves server DNS on every reconnect.
-- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, `proxy add --listen-ip --rate-limit`, `proxy toggle/remark/p2p/compress/ratelimit`, `connect` with AEAD-encrypted P2P + relay fallback, and `diagnose`).
+- `anywherectl` (`cmd/anywherectl`, backed by `pkg/client`) provides a standalone CLI for humans and AI agents (supports cookie login, Bearer token, Ed25519 `auth keygen` / signed requests, `proxy add --listen-ip --rate-limit`, `proxy toggle/remark/p2p/compress/ratelimit/listen-ip/probe/allow-temp/export/import`, `audit list`, `connect` with AEAD-encrypted P2P + relay fallback, `diagnose`, and `completion`).
 
 ## Frontend
 
