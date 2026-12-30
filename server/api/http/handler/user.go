@@ -71,7 +71,8 @@ func clearLoginFailures(ip string) {
 func isAuthExempt(path string) bool {
 	switch path {
 	case "/user/login", "/user_login", "/user_logout",
-		"/healthz", "/readyz", "/manifest.json", "/favicon.ico":
+		"/healthz", "/readyz", "/manifest.json", "/favicon.ico",
+		"/logo192.png", "/logo512.png":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/assets/")

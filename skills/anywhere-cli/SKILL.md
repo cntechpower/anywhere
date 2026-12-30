@@ -114,6 +114,16 @@ anywherectl proxy compress --port 8080 --enabled=false
 anywherectl proxy ratelimit 12 --kbps 1024
 anywherectl proxy ratelimit --port 8080 --kbps 0
 
+# Rebind listen_ip live, probe backend TCP reachability, or grant temporary whitelist TTL
+anywherectl proxy listen-ip 12 --ip 127.0.0.1
+anywherectl proxy probe 12
+anywherectl proxy allow-temp 12 --ttl 60 [--ip 203.0.113.10]
+
+# Backup / migrate rules idempotently and inspect operation audit logs
+anywherectl proxy export --file proxies.json
+anywherectl proxy import --file proxies.json --dry-run
+anywherectl audit list --limit 50
+
 # Toggle P2P hole-punching preference (default false; falls back to relay when blocked)
 anywherectl proxy p2p 12 --enabled=true
 anywherectl proxy p2p --port 8080 --enabled=false

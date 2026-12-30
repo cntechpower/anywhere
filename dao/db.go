@@ -42,12 +42,41 @@ func (s *Store) Close() error {
 	return s.sqlDB.Close()
 }
 
+// DialectorFunc constructs a GORM dialector for the given DSN.
+type DialectorFunc func(dsn string) gorm.Dialector
+
+var dialectors = map[string]DialectorFunc{
+	"sqlite": func(dsn string) gorm.Dialector {
+		if dsn == "" {
+			dsn = "proxy.db?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
+		}
+		return sqlite.Open(dsn)
+	},
+}
+
+// RegisterDialector registers an optional external database driver (e.g.
+// "postgres") without adding heavy driver dependencies to the default SQLite build.
+func RegisterDialector(name string, fn DialectorFunc) {
+	if name != "" && fn != nil {
+		dialectors[name] = fn
+	}
+}
+
 // OpenStore opens a SQLite store at dsn and runs AutoMigrate for persistModels.
 func OpenStore(dsn string, persistModels []interface{}) (*Store, error) {
-	if dsn == "" {
-		dsn = "proxy.db?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
+	return OpenStoreWithDriver("sqlite", dsn, persistModels)
+}
+
+// OpenStoreWithDriver opens a store using the registered driver name (default "sqlite").
+func OpenStoreWithDriver(driver, dsn string, persistModels []interface{}) (*Store, error) {
+	if driver == "" {
+		driver = "sqlite"
 	}
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+	fn, ok := dialectors[driver]
+	if !ok {
+		return nil, fmt.Errorf("unsupported database driver %q", driver)
+	}
+	db, err := gorm.Open(fn(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
 	})
 	if err != nil {
@@ -57,7 +86,9 @@ func OpenStore(dsn string, persistModels []interface{}) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get sql.DB: %w", err)
 	}
-	sdb.SetMaxOpenConns(1)
+	if driver == "sqlite" {
+		sdb.SetMaxOpenConns(1)
+	}
 	if len(persistModels) > 0 {
 		if err := db.AutoMigrate(persistModels...); err != nil {
 			_ = sdb.Close()
@@ -99,7 +130,7 @@ func InitE(persistModels []interface{}) error {
 	if len(persistModels) == 0 {
 		return nil
 	}
-	s, err := OpenStore(os.Getenv("ANYWHERE_DB_DSN"), persistModels)
+	s, err := OpenStoreWithDriver(os.Getenv("ANYWHERE_DB_DRIVER"), os.Getenv("ANYWHERE_DB_DSN"), persistModels)
 	if err != nil {
 		return err
 	}

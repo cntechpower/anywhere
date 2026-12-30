@@ -65,7 +65,18 @@
 - **按心跳 RTT 优先路由 Agent**：Zone 记录 Agent `LastRTT()`，优先选择健康且正 RTT 最低的节点（无有效 RTT 时回退随机）。
 - **Agent 健康探针与扫描器降噪**：Agent 新增可选 `--health-addr`（`GET /healthz`）；`server/server/server.go` 扩充 `isHandshakeNoiseErr`，将公网 TLS 扫描器探测（`first record`、`unsupported versions`、`no cipher suite` 等）统一降级为 `DEBUG`。
 
+### 13. 可观测性增强、操作审计、拨测与 HTTP 七层代理（`v2.6.0`，PR #99）
+- **操作审计与临时白名单 TTL**：新增 `model.AuditLog`、`dao/audit`、`/api/v1/audit/list`、`anywherectl audit list` 及 Web `/stats/audit`（保留 30 天）；新增 `model.TempWhitelistEntry`、`POST /api/v1/proxy/whitelist/temp`（30s 周期回收过期 CIDR）与 `anywherectl proxy allow-temp --ttl`。
+- **在线热改 `listen_ip` 与后端拨测**：新增 `POST /api/v1/proxy/listenip`（失败自动回滚）、`POST /api/v1/proxy/probe`（经健康 Agent 拨测 `local_addr` 连通性与延迟）并接入 `anywherectl diagnose` 与控制台操作列。
+- **节点 RTT/Mux 与 CLI 体验**：`GET /api/v1/agent/list` 与控制台节点页新增 `lastRttMs`、`muxSessions`；新增 `anywherectl proxy export` / `import`、一键复制连接命令及限速徽标；修复 `pkg/p2p/stream.go` 栈缓冲消除 CodeQL 溢出告警。
+- **可选 HTTP 七层 Host 反向代理**：新增 `--http-proxy-addr`，按规则备注 `host:<domain>` 路由 HTTP 请求至对应 Zone 隧道。
+
+### 14. 多可用区单进程 Agent、静态白名单与扩展基础（`v2.7.0`，PR #100）
+- **单进程多可用区 Agent**：`agent` 支持逗号分隔 `-z zone1,zone2`，共享信号生命周期并发服务多个 Zone。
+- **登录页静态资源免鉴权**：`isAuthExempt` 放行 `/logo192.png`、`/logo512.png`，消除未登录访问控制台时的 `401` WARN 噪声。
+- **零依赖可扩展基础**：`dao/db.go` 新增 `RegisterDialector` / `OpenStoreWithDriver`（`ANYWHERE_DB_DRIVER` 默认 `sqlite`）；`internal/tracing` 新增零外部依赖 `OTLPExporter`（标准库 OTLP/HTTP JSON `/v1/traces`）。
+
 ---
 
 ## 状态
-- P0、P1、P2、P3 基础能力及 `v2.2.0`–`v2.5.0` 均已落地并合入 `master`。后续可按实际规模按需接入外部数据库（PostgreSQL）与 OTLP Collector。
+- P0–P3 基础能力及 `v2.2.0`–`v2.7.0` 均已落地并合入 `master`。后续可按规模按需注册外部数据库 Dialector（如 PostgreSQL）并接入 OTLP Collector。
