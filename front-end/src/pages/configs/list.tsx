@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -7,6 +7,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Segmented,
   Switch,
   Table,
   Tooltip,
@@ -16,13 +17,15 @@ import type { ColumnsType } from "antd/es/table";
 import {
   CopyOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
   ThunderboltOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import PageHeader from "../../components/PageHeader";
 import StatusBadge from "../../components/StatusBadge";
 import EmptyState from "../../components/EmptyState";
@@ -83,7 +86,10 @@ function isCompressed(record: ProxyConfig): boolean {
 }
 
 export default function ProxyConfigList() {
-  const [query, setQuery] = useState("");
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [filterMode, setFilterMode] = useState<string>("all");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [editing, setEditing] = useState<ProxyConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<WhiteListValues>();
@@ -100,10 +106,103 @@ export default function ProxyConfigList() {
   const filtered = useMemo(
     () =>
       list
-        .filter((record) => matches(record, query))
+        .filter((record) => {
+          if (!matches(record, query)) {
+            return false;
+          }
+          switch (filterMode) {
+            case "tcp":
+              return listenType(record) === "TCP";
+            case "udp":
+              return listenType(record) === "UDP";
+            case "paused":
+              return !isRuleEnabled(record);
+            case "p2p":
+              return isPreferP2P(record);
+            case "compress":
+              return isCompressed(record);
+            default:
+              return true;
+          }
+        })
         .sort((a, b) => Number(a.remote_port) - Number(b.remote_port)),
-    [list, query]
+    [list, query, filterMode]
   );
+
+  const handleExportJSON = () => {
+    const exported = list.map((p) => ({
+      user_name: p.user_name ?? "",
+      zone_name: p.zone_name ?? "",
+      remote_port: p.remote_port,
+      local_addr: p.local_addr ?? "",
+      listen_type: (p.listen_type ?? "tcp").toLowerCase(),
+      listen_ip: p.listen_ip ?? "",
+      is_whitelist_on: Boolean(p.is_whitelist_on),
+      whitelist_ips: p.whitelist_ips ?? "",
+      remark: p.remark ?? "",
+      prefer_p2p: Boolean(p.prefer_p2p),
+      compress: Boolean(p.compress),
+      bandwidth_limit_kbps: p.bandwidth_limit_kbps ?? 0,
+    }));
+    const blob = new Blob([JSON.stringify(exported, null, 2) + "\n"], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "anywhere-proxies.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    message.success(`已导出 ${exported.length} 条规则`);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      const text = await file.text();
+      const rules = JSON.parse(text) as Array<Record<string, unknown>>;
+      if (!Array.isArray(rules)) {
+        message.error("JSON 格式错误：需要规则数组");
+        return;
+      }
+      const existingKeys = new Set(
+        list.map((p) => `${p.user_name}/${p.zone_name}:${p.remote_port}->${p.local_addr}`)
+      );
+      let created = 0;
+      let skipped = 0;
+      for (const r of rules) {
+        const key = `${r.user_name}/${r.zone_name}:${r.remote_port}->${r.local_addr}`;
+        if (existingKeys.has(key)) {
+          skipped++;
+          continue;
+        }
+        await apiPostForm(apis.proxyConfigAddApi, {
+          user_name: String(r.user_name ?? ""),
+          zone_name: String(r.zone_name ?? ""),
+          remote_port: Number(r.remote_port ?? 0),
+          local_addr: String(r.local_addr ?? ""),
+          listen_type: String(r.listen_type ?? "tcp"),
+          listen_ip: String(r.listen_ip ?? ""),
+          white_list_enable: Boolean(r.is_whitelist_on),
+          white_list_ips: String(r.whitelist_ips ?? ""),
+          remark: String(r.remark ?? ""),
+          prefer_p2p: Boolean(r.prefer_p2p),
+          compress: Boolean(r.compress),
+          bandwidth_limit_kbps: Number(r.bandwidth_limit_kbps ?? 0),
+        });
+        existingKeys.add(key);
+        created++;
+      }
+      message.success(`导入完成：新增 ${created} 条，跳过 ${skipped} 条已存在规则`);
+      reload();
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    }
+  };
 
   const whitelistCount = list.filter(whitelistOn).length;
   const udpCount = list.filter((record) => listenType(record) === "UDP").length;
@@ -458,18 +557,34 @@ export default function ProxyConfigList() {
             <div className="cell-stack">
               <span className="tag-mono">{listenType(record)}</span>
               <span className="mono-text" style={{ fontSize: 16 }}>
-                :{record.remote_port}
+                {record.listen_ip ? `${record.listen_ip}:` : ":"}
+                {record.remote_port}
               </span>
+              {Boolean(record.bandwidth_limit_kbps && record.bandwidth_limit_kbps > 0) && (
+                <span className="cell-muted" style={{ fontSize: 11 }}>
+                  限速 {record.bandwidth_limit_kbps} KiB/s
+                </span>
+              )}
             </div>
             <div className="inline-actions">
               <Button
                 size="small"
+                icon={<CopyOutlined />}
+                onClick={() => handleCopyCommand(record)}
+                aria-label="复制连接命令"
+              />
+              <Button
+                size="small"
+                icon={<ThunderboltOutlined />}
+                onClick={() => handleProbe(record)}
+                aria-label="拨测内网目标"
+              />
+              <Button
+                size="small"
                 icon={<EditOutlined />}
                 onClick={() => setEditing(record)}
-                aria-label="编辑白名单"
-              >
-                编辑
-              </Button>
+                aria-label="编辑配置"
+              />
               <Popconfirm
                 title="删除该配置？"
                 okText="删除"
@@ -530,6 +645,19 @@ export default function ProxyConfigList() {
         description="对外端口到内网目标的映射。修改白名单后立即生效，无需重启 Agent。"
         actions={
           <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              style={{ display: "none" }}
+              onChange={handleImportFile}
+            />
+            <Button icon={<DownloadOutlined />} onClick={handleExportJSON} disabled={list.length === 0}>
+              导出
+            </Button>
+            <Button icon={<UploadOutlined />} onClick={() => fileInputRef.current?.click()}>
+              导入
+            </Button>
             <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
               刷新
             </Button>
@@ -577,7 +705,20 @@ export default function ProxyConfigList() {
                 {formatNumber(whitelistCount)} 条启用白名单
               </p>
             </div>
-            <div className="toolbar">
+            <div className="toolbar" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <Segmented
+                size="small"
+                value={filterMode}
+                onChange={(val) => setFilterMode(String(val))}
+                options={[
+                  { label: "全部", value: "all" },
+                  { label: "TCP", value: "tcp" },
+                  { label: "UDP", value: "udp" },
+                  { label: "已暂停", value: "paused" },
+                  { label: "P2P", value: "p2p" },
+                  { label: "压缩", value: "compress" },
+                ]}
+              />
               <Search
                 allowClear
                 className="search"

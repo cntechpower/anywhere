@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { Button, Tooltip } from "antd";
 import {
   ApiOutlined,
   ClusterOutlined,
   LinkOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
   StopOutlined,
   SwapOutlined,
@@ -19,16 +22,33 @@ import useApi from "../hooks/useApi";
 import apis from "../apis/apis";
 import { apiGet } from "../api/client";
 import { formatBytes, formatDateTime, formatNumber } from "../utils/format";
-import type { BarItem, ProxyConfig, Summary } from "../types";
+import type { BarItem, ProxyConfig, Summary, SystemInfo, WhoAmIInfo } from "../types";
+
+function formatCertDays(unixSec?: number): string {
+  if (!unixSec || unixSec <= 0) {
+    return "未启用";
+  }
+  const days = Math.floor((unixSec * 1000 - Date.now()) / (24 * 3600 * 1000));
+  return days >= 0 ? `剩余 ${days} 天` : `已过期 ${Math.abs(days)} 天`;
+}
 
 function topKey(item: ProxyConfig, index: number): string {
   return `${item.user_name}/${item.zone_name}/${item.remote_port}/${index}`;
 }
 
 export default function Home() {
+  const [paused, setPaused] = useState(false);
   const { data, error, loading, reload, updatedAt } = useApi<Summary>(
     (signal) => apiGet<Summary>(apis.getSummaryApi, { signal }),
-    { pollMs: 10000 }
+    { pollMs: paused ? 0 : 10000 }
+  );
+  const whoamiApi = useApi<WhoAmIInfo>(
+    (signal) => apiGet<WhoAmIInfo>(apis.getWhoAmIApi, { signal }),
+    { pollMs: 0 }
+  );
+  const sysInfoApi = useApi<SystemInfo>(
+    (signal) => apiGet<SystemInfo>(apis.getSystemInfoApi, { signal }),
+    { pollMs: 0 }
   );
 
   const summary = data ?? {};
@@ -63,6 +83,12 @@ export default function Home() {
             <StatusBadge tone={error ? "warn" : "ok"}>
               {error ? "数据可能已过期" : "服务运行中"}
             </StatusBadge>
+            <Button
+              icon={paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
+              onClick={() => setPaused((v) => !v)}
+            >
+              {paused ? "恢复刷新" : "暂停刷新"}
+            </Button>
             <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
               刷新
             </Button>
@@ -85,34 +111,42 @@ export default function Home() {
       {hasData && (
         <>
           <div className="grid stats-grid">
-            <StatCard
-              label="Agent 节点"
-              value={formatNumber(summary.agent_total_count)}
-              hint="已注册的控制连接"
-              icon={<ClusterOutlined />}
-            />
-            <StatCard
-              label="代理配置"
-              value={formatNumber(summary.proxy_config_total_count)}
-              hint="TCP / UDP 监听端口"
-              icon={<ApiOutlined />}
-              tone="info"
-            />
-            <StatCard
-              label="活跃连接"
-              value={formatNumber(summary.current_proxy_connection_count)}
-              hint="当前正在转发的会话"
-              icon={<LinkOutlined />}
-            />
-            <StatCard
-              label="拒绝连接"
-              value={formatNumber(summary.proxy_connect_reject_count)}
-              hint="白名单或限流拦截"
-              icon={<StopOutlined />}
-              tone={
-                Number(summary.proxy_connect_reject_count) > 0 ? "danger" : ""
-              }
-            />
+            <Link to="/stats/agents" style={{ textDecoration: "none", color: "inherit" }}>
+              <StatCard
+                label="Agent 节点"
+                value={formatNumber(summary.agent_total_count)}
+                hint="点击查看节点 RTT"
+                icon={<ClusterOutlined />}
+              />
+            </Link>
+            <Link to="/configs/list" style={{ textDecoration: "none", color: "inherit" }}>
+              <StatCard
+                label="代理配置"
+                value={formatNumber(summary.proxy_config_total_count)}
+                hint="点击管理规则"
+                icon={<ApiOutlined />}
+                tone="info"
+              />
+            </Link>
+            <Link to="/stats/conns" style={{ textDecoration: "none", color: "inherit" }}>
+              <StatCard
+                label="活跃连接"
+                value={formatNumber(summary.current_proxy_connection_count)}
+                hint="点击查看会话"
+                icon={<LinkOutlined />}
+              />
+            </Link>
+            <Link to="/stats/denys" style={{ textDecoration: "none", color: "inherit" }}>
+              <StatCard
+                label="拒绝连接"
+                value={formatNumber(summary.proxy_connect_reject_count)}
+                hint="点击查看拦截记录"
+                icon={<StopOutlined />}
+                tone={
+                  Number(summary.proxy_connect_reject_count) > 0 ? "danger" : ""
+                }
+              />
+            </Link>
             <StatCard
               label="累计流量"
               value={formatBytes(summary.network_flow_total_count_in_bytes)}
@@ -186,7 +220,30 @@ export default function Home() {
                   </div>
                   <div className="detail-row">
                     <dt>自动刷新</dt>
-                    <dd>每 10 秒</dd>
+                    <dd>{paused ? "已暂停" : "每 10 秒"}</dd>
+                  </div>
+                  <div className="detail-row">
+                    <dt>当前身份</dt>
+                    <dd>
+                      {whoamiApi.data
+                        ? `${whoamiApi.data.user_name} (${whoamiApi.data.auth_type}${whoamiApi.data.read_only ? " · 只读" : ""})`
+                        : "-"}
+                    </dd>
+                  </div>
+                  <div className="detail-row">
+                    <dt>P2P 协调器</dt>
+                    <dd>
+                      {sysInfoApi.data?.p2p_enabled
+                        ? `已开启 (${sysInfoApi.data.p2p_rendezvous_addr})`
+                        : "未开启"}
+                    </dd>
+                  </div>
+                  <div className="detail-row">
+                    <dt>mTLS / HTTP 证书</dt>
+                    <dd>
+                      {formatCertDays(sysInfoApi.data?.agent_cert_expiry)} /{" "}
+                      {formatCertDays(sysInfoApi.data?.http_cert_expiry)}
+                    </dd>
                   </div>
                 </dl>
               </div>

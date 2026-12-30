@@ -179,6 +179,7 @@ func GinMiddleware() gin.HandlerFunc {
 func normalizeUnmatchedPath(p string) string {
 	switch p {
 	case "/api/v1/whoami",
+		"/api/v1/system/info",
 		"/api/v1/summary",
 		"/api/v1/agent/list",
 		"/api/v1/zone/list",
