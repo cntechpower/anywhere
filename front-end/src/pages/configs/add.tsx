@@ -57,7 +57,53 @@ function ProtocolSelect({ value, onChange }: ProtocolSelectProps) {
 export default function AddProxyConfig() {
   const [form] = Form.useForm<ProxyFormValues>();
   const [submitting, setSubmitting] = useState(false);
+  const [checkingPort, setCheckingPort] = useState(false);
   const [created, setCreated] = useState<CreatedProxyConfig | null>(null);
+
+  const handleCheckPort = async (suggestOnly = false) => {
+    const portVal = suggestOnly ? 0 : Number(form.getFieldValue("remote_port") ?? 0);
+    const proto = String(form.getFieldValue("listen_type") ?? "tcp");
+    const listenIP = String(form.getFieldValue("listen_ip") ?? "").trim();
+    setCheckingPort(true);
+    try {
+      const params = new URLSearchParams({ protocol: proto });
+      if (portVal > 0) {
+        params.set("port", String(portVal));
+      }
+      if (listenIP) {
+        params.set("listen_ip", listenIP);
+      }
+      const res = await apiGet<{
+        available: boolean;
+        port: number;
+        reason?: string;
+        suggested_port?: number;
+      }>(`${apis.proxyConfigPortCheckApi}?${params.toString()}`);
+      if (suggestOnly || portVal === 0) {
+        if (res.suggested_port) {
+          form.setFieldsValue({ remote_port: res.suggested_port });
+          message.success(`已填入空闲端口：${res.suggested_port}`);
+        } else {
+          message.warning("未找到空闲端口，请手动填写");
+        }
+        return;
+      }
+      if (res.available) {
+        message.success(`端口 ${res.port} 可用`);
+      } else if (res.suggested_port) {
+        form.setFieldsValue({ remote_port: res.suggested_port });
+        message.warning(
+          `端口 ${res.port} 不可用（${res.reason || "已被占用"}），已自动填入空闲端口 ${res.suggested_port}`
+        );
+      } else {
+        message.error(`端口 ${res.port} 不可用：${res.reason || "已被占用"}`);
+      }
+    } catch (err) {
+      message.error(apiErrorMessage(err));
+    } finally {
+      setCheckingPort(false);
+    }
+  };
 
   const zonesApi = useApi<ZoneInfo[]>(
     (signal) => apiGet<ZoneInfo[]>(apis.proxyZoneListApi, { signal }),
@@ -264,24 +310,42 @@ export default function AddProxyConfig() {
 
               <Form.Item
                 label="对外端口"
-                name="remote_port"
-                rules={[
-                  { required: true, message: "请输入对外端口" },
-                  {
-                    type: "number",
-                    min: 1,
-                    max: 65535,
-                    message: "端口范围 1 - 65535",
-                  },
-                ]}
                 extra="客户端通过 server:端口 访问该隧道。"
               >
-                <InputNumber
-                  min={1}
-                  max={65535}
-                  style={{ width: "100%" }}
-                  placeholder="8080"
-                />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Form.Item
+                    name="remote_port"
+                    noStyle
+                    rules={[
+                      { required: true, message: "请输入对外端口" },
+                      {
+                        type: "number",
+                        min: 1,
+                        max: 65535,
+                        message: "端口范围 1 - 65535",
+                      },
+                    ]}
+                  >
+                    <InputNumber
+                      min={1}
+                      max={65535}
+                      style={{ flex: 1 }}
+                      placeholder="8080"
+                    />
+                  </Form.Item>
+                  <Button
+                    loading={checkingPort}
+                    onClick={() => handleCheckPort(false)}
+                  >
+                    检查
+                  </Button>
+                  <Button
+                    loading={checkingPort}
+                    onClick={() => handleCheckPort(true)}
+                  >
+                    推荐空闲
+                  </Button>
+                </div>
               </Form.Item>
 
               <div className="grid form-grid">

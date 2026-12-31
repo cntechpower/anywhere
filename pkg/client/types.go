@@ -165,3 +165,15 @@ type TempWhitelistResponse struct {
 	CIDR      string      `json:"cidr"`
 	ExpiresAt string      `json:"expires_at"`
 }
+
+// PortCheckResult is returned by GET /api/v1/proxy/port/check.
+type PortCheckResult struct {
+	Available       bool   `json:"available"`
+	Port            int    `json:"port"`
+	Protocol        string `json:"protocol"`
+	ListenIP        string `json:"listen_ip"`
+	Reason          string `json:"reason,omitempty"`
+	ConflictProxyID uint   `json:"conflict_proxy_id,omitempty"`
+	ConflictPaused  bool   `json:"conflict_paused,omitempty"`
+	SuggestedPort   int    `json:"suggested_port,omitempty"`
+}

@@ -273,6 +273,47 @@ func (a *cliApp) proxyImportCmd() *cobra.Command {
 	return cmd
 }
 
+func (a *cliApp) proxyCheckPortCmd() *cobra.Command {
+	var port int
+	var protocol, listenIP string
+	cmd := &cobra.Command{
+		Use:     "check-port",
+		Short:   "Check if a remote port is free or suggest an available port",
+		Example: "  anywherectl proxy check-port --port 8080\n  anywherectl proxy check-port --protocol udp",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, _, err := a.newClient()
+			if err != nil {
+				return err
+			}
+			res, err := c.CheckPort(cmd.Context(), port, protocol, listenIP)
+			if err != nil {
+				return err
+			}
+			if a.jsonMode() {
+				return writeJSON(a.out, res)
+			}
+			if port == 0 {
+				_, err = fmt.Fprintf(a.out, "Suggested free %s port on %s: %d\n", strings.ToUpper(res.Protocol), res.ListenIP, res.SuggestedPort)
+				return err
+			}
+			if res.Available {
+				_, err = fmt.Fprintf(a.out, "Port %d (%s on %s): AVAILABLE\n", res.Port, strings.ToUpper(res.Protocol), res.ListenIP)
+				return err
+			}
+			msg := fmt.Sprintf("Port %d (%s on %s): UNAVAILABLE (%s)", res.Port, strings.ToUpper(res.Protocol), res.ListenIP, res.Reason)
+			if res.SuggestedPort > 0 {
+				msg += fmt.Sprintf("; suggested free port: %d", res.SuggestedPort)
+			}
+			_, err = fmt.Fprintln(a.out, msg)
+			return err
+		},
+	}
+	cmd.Flags().IntVarP(&port, "port", "p", 0, "Remote port to check (omit or 0 to suggest a free port)")
+	cmd.Flags().StringVar(&protocol, "protocol", "tcp", "Protocol: tcp or udp")
+	cmd.Flags().StringVar(&listenIP, "listen-ip", "", "Optional bind IP (defaults to 0.0.0.0)")
+	return cmd
+}
+
 func (a *cliApp) auditCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "audit", Short: "Inspect control-plane operation audit logs"}
 	var limit int
