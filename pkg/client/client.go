@@ -383,6 +383,29 @@ func (c *Client) ListAudit(ctx context.Context, limit int) ([]AuditLog, error) {
 	return out, nil
 }
 
+// CheckPort checks whether a remote port is free (or suggests a free port when port == 0).
+func (c *Client) CheckPort(ctx context.Context, port int, protocol, listenIP string) (*PortCheckResult, error) {
+	q := url.Values{}
+	if port > 0 {
+		q.Set("port", strconv.Itoa(port))
+	}
+	if protocol != "" {
+		q.Set("protocol", protocol)
+	}
+	if listenIP != "" {
+		q.Set("listen_ip", listenIP)
+	}
+	path := "/api/v1/proxy/port/check"
+	if encoded := q.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var out PortCheckResult
+	if err := c.getJSON(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DialP2P requests a one-time P2P hole-punching token and ephemeral session key
 // for the given proxy rule ID.
 func (c *Client) DialP2P(ctx context.Context, id int64) (*P2PDialResponse, error) {

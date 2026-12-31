@@ -2,6 +2,7 @@ const prefix = import.meta.env.VITE_API_PREFIX ?? "";
 
 export const apis = {
   proxyConfigListApi: `${prefix}/api/v1/proxy/list`,
+  proxyConfigPortCheckApi: `${prefix}/api/v1/proxy/port/check`,
   proxyConfigAddApi: `${prefix}/api/v1/proxy/add`,
   proxyConfigUpdateApi: `${prefix}/api/v1/proxy/update`,
   proxyConfigToggleApi: `${prefix}/api/v1/proxy/toggle`,

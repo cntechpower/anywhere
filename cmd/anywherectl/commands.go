@@ -1019,7 +1019,7 @@ func (a *cliApp) proxyCmd() *cobra.Command {
 	ratelimitCmd.Flags().IntVar(&rlKBps, "kbps", 0, "TCP throughput limit in KiB/s (0 = unlimited)")
 	ratelimitCmd.Flags().BoolVar(&rlDryRun, "dry-run", false, "Preview change without applying")
 
-	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, ratelimitCmd, a.proxyListenIPCmd(), a.proxyProbeCmd(), a.proxyAllowTempCmd(), a.proxyExportCmd(), a.proxyImportCmd(), deleteCmd)
+	cmd.AddCommand(listCmd, addCmd, updateCmd, toggleCmd, remarkCmd, p2pCmd, compressCmd, ratelimitCmd, a.proxyListenIPCmd(), a.proxyProbeCmd(), a.proxyAllowTempCmd(), a.proxyCheckPortCmd(), a.proxyExportCmd(), a.proxyImportCmd(), deleteCmd)
 	return cmd
 }
 
